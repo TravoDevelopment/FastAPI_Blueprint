@@ -175,6 +175,10 @@ services:
       PROBLEM_TYPE_BASE_URI: ${PROBLEM_TYPE_BASE_URI:-https://errors.localhost.test}
       CORS_ORIGINS: '["${FRONTEND_URL:-http://localhost:3000}"]'
       RATE_LIMIT_STORAGE_URI: redis://redis:6379/2
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-meta-llama/llama-prompt-guard-2-86m}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      GN_BOUNDARY_URL: ${GN_BOUNDARY_URL:-https://lis.survey.gov.lk/server/rest/services/Admin_boundaries/FeatureServer/0}
     depends_on:
       db:
         condition: service_healthy

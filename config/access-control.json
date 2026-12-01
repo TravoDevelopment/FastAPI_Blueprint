@@ -66,6 +66,50 @@
         ]
       }
     },
+    "dataAcquisitionSourceRegistry": {
+      "name": "Data Acquisition: source registry",
+      "description": "Register, list, read, update, enable, disable and delete acquisition sources.",
+      "endpoints": {
+        "data-acquisition": [
+          "registerSource",
+          "listSources",
+          "getSource",
+          "updateSource",
+          "enableSource",
+          "disableSource",
+          "deleteSource"
+        ]
+      }
+    },
+    "dataAcquisitionDiscovery": {
+      "name": "Data Acquisition: discovery",
+      "description": "Administrator-only destination and facility discovery previews.",
+      "endpoints": {
+        "data-acquisition": [
+          "discoverDestinations",
+          "discoverFacilities",
+          "discoverArea"
+        ]
+      }
+    },
+    "dataAcquisitionPlaceRegistry": {
+      "name": "Data Acquisition: place registry",
+      "description": "Register and approve destinations, facilities, links, and source references.",
+      "endpoints": {
+        "data-acquisition": [
+          "registerDestination",
+          "registerFacility",
+          "linkDestinationFacility",
+          "addSourceReference",
+          "approveDestination",
+          "approveFacility",
+          "listDestinations",
+          "getDestination",
+          "listFacilities",
+          "getFacility",
+          "listCategories",
+          "listDestinationFacilities",
+          "listSourceReferences"
     "dataAcquisitionScrapingJobs": {
       "name": "Data Acquisition: scraping jobs",
       "description": "Manage scraping schedules, parent executions, and child job workflows.",
@@ -98,6 +142,7 @@
     "user": [
       "ownAccount",
       "monitoringItems",
+      "dataAcquisitionSourceRegistry"
       "dataAcquisitionScrapingJobs"
     ],
     "admin": [
@@ -105,6 +150,9 @@
       "userAdministration",
       "auditRead",
       "monitoringItems",
+      "dataAcquisitionSourceRegistry",
+      "dataAcquisitionDiscovery",
+      "dataAcquisitionPlaceRegistry"
       "dataAcquisitionScrapingJobs"
     ]
   }
