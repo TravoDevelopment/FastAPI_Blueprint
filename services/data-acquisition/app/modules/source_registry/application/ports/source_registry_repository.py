@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from app.modules.source_registry.domain.entities import AcquisitionSource
-from app.modules.source_registry.domain.value_objects import SourceName, SourceDescription, SourceUrl, SourceUrlList
+from app.modules.source_registry.domain.value_objects import SourceName
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,8 +34,7 @@ class SourceRegistryRepository(ABC):
         """Loads one source; raises `SourceNotFound` if the id does not exist."""
 
     @abstractmethod
-    async def list(
-        self, *, is_enabled: bool | None, name_contains: str | None, offset: int, limit: int) -> SourcePage:
+    async def list(self, *, is_enabled: bool | None, name_contains: str | None, offset: int, limit: int) -> SourcePage:
         """One page of sources sorted by name, with optional filters."""
 
     @abstractmethod

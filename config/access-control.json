@@ -80,6 +80,17 @@
           "deleteSource"
         ]
       }
+    },
+    "dataAcquisitionDiscovery": {
+      "name": "Data Acquisition: discovery",
+      "description": "Administrator-only destination and facility discovery previews.",
+      "endpoints": {
+        "data-acquisition": [
+          "discoverDestinations",
+          "discoverFacilities",
+          "discoverArea"
+        ]
+      }
     }
   },
   "roles": {
@@ -96,7 +107,8 @@
       "userAdministration",
       "auditRead",
       "monitoringItems",
-      "dataAcquisitionSourceRegistry"
+      "dataAcquisitionSourceRegistry",
+      "dataAcquisitionDiscovery"
     ]
   }
 }

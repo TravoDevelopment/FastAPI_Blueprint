@@ -1,0 +1,128 @@
+"""HTTP models for unverified, non-persisted Discovery previews."""
+
+from typing import Literal
+
+from platform_kit.http.pagination import CamelModel
+from pydantic import Field, FiniteFloat
+
+from app.modules.discovery.application.use_cases import AreaDiscoveryResult, DestinationDiscoveryResult
+from app.modules.discovery.domain.value_objects import (
+    Coordinates,
+    DestinationCandidate,
+    FacilityCandidate,
+    NearbyFacility,
+)
+
+
+class DestinationDiscoveryRequest(CamelModel):
+    gn_identifier: str = Field(min_length=1, description="Identifier of the GN division to search.")
+    category_codes: list[str] = Field(default_factory=list, description="Destination category filters.")
+
+
+class FacilityDiscoveryRequest(CamelModel):
+    latitude: FiniteFloat = Field(ge=-90, le=90, description="Center latitude in decimal degrees.")
+    longitude: FiniteFloat = Field(ge=-180, le=180, description="Center longitude in decimal degrees.")
+    radius_meters: int = Field(default=1000, ge=1, le=50000, description="Straight-line search radius in meters.")
+    category_codes: list[str] = Field(default_factory=list, description="Facility category filters.")
+
+
+class AreaDiscoveryRequest(CamelModel):
+    gn_identifier: str = Field(min_length=1, description="Identifier of the GN division to search.")
+    destination_category_codes: list[str] = Field(default_factory=list, description="Destination category filters.")
+    facility_category_codes: list[str] = Field(default_factory=list, description="Facility category filters.")
+    radius_meters: int = Field(default=1000, ge=1, le=50000, description="Facility search radius per destination.")
+
+
+class CoordinatesResponse(CamelModel):
+    latitude: float
+    longitude: float
+
+    @classmethod
+    def from_coordinates(cls, coordinates: Coordinates) -> "CoordinatesResponse":
+        return cls(latitude=coordinates.latitude, longitude=coordinates.longitude)
+
+
+class DestinationCandidateResponse(CamelModel):
+    name: str
+    coordinates: CoordinatesResponse
+    category_codes: list[str]
+    description: str
+    source_urls: list[str]
+    verification_status: Literal["unverified"] = "unverified"
+
+    @classmethod
+    def from_candidate(cls, candidate: DestinationCandidate) -> "DestinationCandidateResponse":
+        return cls(
+            name=candidate.name,
+            coordinates=CoordinatesResponse.from_coordinates(candidate.coordinates),
+            category_codes=list(candidate.category_codes),
+            description=candidate.description,
+            source_urls=list(candidate.source_urls),
+        )
+
+
+class DestinationDiscoveryResponse(CamelModel):
+    candidates: list[DestinationCandidateResponse]
+    rejected_count: int
+    persisted: Literal[False] = False
+
+    @classmethod
+    def from_result(cls, result: DestinationDiscoveryResult) -> "DestinationDiscoveryResponse":
+        return cls(
+            candidates=[DestinationCandidateResponse.from_candidate(candidate) for candidate in result.candidates],
+            rejected_count=result.rejected_count,
+        )
+
+
+class FacilityCandidateResponse(CamelModel):
+    name: str
+    coordinates: CoordinatesResponse
+    category_codes: list[str]
+    details: str
+    source_urls: list[str]
+    verification_status: Literal["unverified"] = "unverified"
+
+    @classmethod
+    def from_candidate(cls, candidate: FacilityCandidate) -> "FacilityCandidateResponse":
+        return cls(
+            name=candidate.name,
+            coordinates=CoordinatesResponse.from_coordinates(candidate.coordinates),
+            category_codes=list(candidate.category_codes),
+            details=candidate.details,
+            source_urls=list(candidate.source_urls),
+        )
+
+
+class NearbyFacilityResponse(CamelModel):
+    facility: FacilityCandidateResponse
+    distance_meters: float
+
+    @classmethod
+    def from_nearby(cls, nearby: NearbyFacility) -> "NearbyFacilityResponse":
+        return cls(
+            facility=FacilityCandidateResponse.from_candidate(nearby.facility),
+            distance_meters=nearby.distance_meters,
+        )
+
+
+class FacilityDiscoveryResponse(CamelModel):
+    facilities: list[NearbyFacilityResponse]
+    persisted: Literal[False] = False
+
+
+class AreaDiscoveryResponse(CamelModel):
+    destinations: list[DestinationCandidateResponse]
+    nearby_by_destination: list[list[NearbyFacilityResponse]]
+    rejected_count: int
+    persisted: Literal[False] = False
+
+    @classmethod
+    def from_result(cls, result: AreaDiscoveryResult) -> "AreaDiscoveryResponse":
+        return cls(
+            destinations=[DestinationCandidateResponse.from_candidate(x) for x in result.destinations.candidates],
+            nearby_by_destination=[
+                [NearbyFacilityResponse.from_nearby(nearby) for nearby in group]
+                for group in result.nearby_by_destination
+            ],
+            rejected_count=result.destinations.rejected_count,
+        )

@@ -1,6 +1,331 @@
 {
   "components": {
     "schemas": {
+      "AreaDiscoveryRequest": {
+        "properties": {
+          "destinationCategoryCodes": {
+            "description": "Destination category filters.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Destinationcategorycodes",
+            "type": "array"
+          },
+          "facilityCategoryCodes": {
+            "description": "Facility category filters.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Facilitycategorycodes",
+            "type": "array"
+          },
+          "gnIdentifier": {
+            "description": "Identifier of the GN division to search.",
+            "minLength": 1,
+            "title": "Gnidentifier",
+            "type": "string"
+          },
+          "radiusMeters": {
+            "default": 1000,
+            "description": "Facility search radius per destination.",
+            "maximum": 50000.0,
+            "minimum": 1.0,
+            "title": "Radiusmeters",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gnIdentifier"
+        ],
+        "title": "AreaDiscoveryRequest",
+        "type": "object"
+      },
+      "AreaDiscoveryResponse": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/DestinationCandidateResponse"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "nearbyByDestination": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/NearbyFacilityResponse"
+              },
+              "type": "array"
+            },
+            "title": "Nearbybydestination",
+            "type": "array"
+          },
+          "persisted": {
+            "const": false,
+            "default": false,
+            "title": "Persisted",
+            "type": "boolean"
+          },
+          "rejectedCount": {
+            "title": "Rejectedcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "destinations",
+          "nearbyByDestination",
+          "rejectedCount"
+        ],
+        "title": "AreaDiscoveryResponse",
+        "type": "object"
+      },
+      "CoordinatesResponse": {
+        "properties": {
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "CoordinatesResponse",
+        "type": "object"
+      },
+      "DestinationCandidateResponse": {
+        "properties": {
+          "categoryCodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categorycodes",
+            "type": "array"
+          },
+          "coordinates": {
+            "$ref": "#/components/schemas/CoordinatesResponse"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sourceUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sourceurls",
+            "type": "array"
+          },
+          "verificationStatus": {
+            "const": "unverified",
+            "default": "unverified",
+            "title": "Verificationstatus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "coordinates",
+          "categoryCodes",
+          "description",
+          "sourceUrls"
+        ],
+        "title": "DestinationCandidateResponse",
+        "type": "object"
+      },
+      "DestinationDiscoveryRequest": {
+        "properties": {
+          "categoryCodes": {
+            "description": "Destination category filters.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categorycodes",
+            "type": "array"
+          },
+          "gnIdentifier": {
+            "description": "Identifier of the GN division to search.",
+            "minLength": 1,
+            "title": "Gnidentifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gnIdentifier"
+        ],
+        "title": "DestinationDiscoveryRequest",
+        "type": "object"
+      },
+      "DestinationDiscoveryResponse": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DestinationCandidateResponse"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "persisted": {
+            "const": false,
+            "default": false,
+            "title": "Persisted",
+            "type": "boolean"
+          },
+          "rejectedCount": {
+            "title": "Rejectedcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "candidates",
+          "rejectedCount"
+        ],
+        "title": "DestinationDiscoveryResponse",
+        "type": "object"
+      },
+      "FacilityCandidateResponse": {
+        "properties": {
+          "categoryCodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categorycodes",
+            "type": "array"
+          },
+          "coordinates": {
+            "$ref": "#/components/schemas/CoordinatesResponse"
+          },
+          "details": {
+            "title": "Details",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sourceUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sourceurls",
+            "type": "array"
+          },
+          "verificationStatus": {
+            "const": "unverified",
+            "default": "unverified",
+            "title": "Verificationstatus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "coordinates",
+          "categoryCodes",
+          "details",
+          "sourceUrls"
+        ],
+        "title": "FacilityCandidateResponse",
+        "type": "object"
+      },
+      "FacilityDiscoveryRequest": {
+        "properties": {
+          "categoryCodes": {
+            "description": "Facility category filters.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categorycodes",
+            "type": "array"
+          },
+          "latitude": {
+            "description": "Center latitude in decimal degrees.",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Center longitude in decimal degrees.",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude",
+            "type": "number"
+          },
+          "radiusMeters": {
+            "default": 1000,
+            "description": "Straight-line search radius in meters.",
+            "maximum": 50000.0,
+            "minimum": 1.0,
+            "title": "Radiusmeters",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "FacilityDiscoveryRequest",
+        "type": "object"
+      },
+      "FacilityDiscoveryResponse": {
+        "properties": {
+          "facilities": {
+            "items": {
+              "$ref": "#/components/schemas/NearbyFacilityResponse"
+            },
+            "title": "Facilities",
+            "type": "array"
+          },
+          "persisted": {
+            "const": false,
+            "default": false,
+            "title": "Persisted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "facilities"
+        ],
+        "title": "FacilityDiscoveryResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "NearbyFacilityResponse": {
+        "properties": {
+          "distanceMeters": {
+            "title": "Distancemeters",
+            "type": "number"
+          },
+          "facility": {
+            "$ref": "#/components/schemas/FacilityCandidateResponse"
+          }
+        },
+        "required": [
+          "facility",
+          "distanceMeters"
+        ],
+        "title": "NearbyFacilityResponse",
+        "type": "object"
+      },
       "PageInfo": {
         "properties": {
           "page": {
@@ -210,6 +535,46 @@
         },
         "title": "SourceUpdate",
         "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -268,6 +633,147 @@
         "summary": "Readiness Probe",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/v1/discovery/area": {
+      "post": {
+        "description": "Preview destinations in a GN division and facilities near each destination.",
+        "operationId": "discoverArea",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AreaDiscoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaDiscoveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discover Area",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
+    "/v1/discovery/destinations": {
+      "post": {
+        "description": "Preview destination candidates inside the selected GN division without saving them.",
+        "operationId": "discoverDestinations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationDiscoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DestinationDiscoveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discover Destinations",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
+    "/v1/discovery/facilities": {
+      "post": {
+        "description": "Preview facilities within a straight-line radius of the supplied coordinates.",
+        "operationId": "discoverFacilities",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacilityDiscoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityDiscoveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discover Facilities",
+        "tags": [
+          "discovery"
         ]
       }
     },

@@ -2,6 +2,7 @@ from dependency_injector import containers, providers
 from platform_kit.database import Database, UnitOfWork
 
 from app.core.config import config
+from app.modules.discovery.container import DiscoveryContainer
 from app.modules.source_registry.container import SourceRegistryContainer
 
 
@@ -21,3 +22,4 @@ class Container(containers.DeclarativeContainer):
     uow = providers.Factory(UnitOfWork, db=db)
 
     source_registry = providers.Container(SourceRegistryContainer, db=db, uow=uow)
+    discovery = providers.Container(DiscoveryContainer)

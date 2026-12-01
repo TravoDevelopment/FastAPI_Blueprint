@@ -24,7 +24,6 @@ from app.modules.source_registry.domain.entities import AcquisitionSource
 from app.modules.source_registry.domain.value_objects import (
     SourceDescription,
     SourceName,
-    SourceUrl,
     SourceUrlList,
 )
 
