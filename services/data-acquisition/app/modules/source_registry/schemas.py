@@ -17,6 +17,7 @@ from platform_kit.http.pagination import CamelModel, PageInfo
 from pydantic import Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from app.modules.source_registry.application.ports import CategoryRecord, LinkedFacilityRecord
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
     Destination,
@@ -28,6 +29,7 @@ from app.modules.source_registry.domain.value_objects import (
     DESCRIPTION_MAX_LENGTH,
     NAME_MAX_LENGTH,
     URL_MAX_COUNT,
+    CategoryType,
     RecordStatus,
     VerificationStatus,
 )
@@ -213,3 +215,57 @@ class SourceReferenceResponse(CamelModel):
             collected_at=source.collected_at,
             verification_status=source.verification_status,
         )
+
+
+class DestinationList(CamelModel):
+    destinations: list[DestinationResponse]
+    page_info: PageInfo
+
+
+class FacilityList(CamelModel):
+    facilities: list[FacilityResponse]
+    page_info: PageInfo
+
+
+class CategoryResponse(CamelModel):
+    id: UUID
+    code: str
+    name: str
+    type: CategoryType
+    is_active: bool
+
+    @classmethod
+    def from_record(cls, record: CategoryRecord) -> "CategoryResponse":
+        return cls(
+            id=record.id,
+            code=record.code,
+            name=record.name,
+            type=record.type,
+            is_active=record.is_active,
+        )
+
+
+class CategoryList(CamelModel):
+    categories: list[CategoryResponse]
+
+
+class LinkedFacilityResponse(CamelModel):
+    facility: FacilityResponse
+    distance_meters: float
+    distance_type: str
+
+    @classmethod
+    def from_record(cls, record: LinkedFacilityRecord) -> "LinkedFacilityResponse":
+        return cls(
+            facility=FacilityResponse.from_entity(record.facility),
+            distance_meters=record.distance_meters,
+            distance_type=record.distance_type,
+        )
+
+
+class DestinationFacilityList(CamelModel):
+    facilities: list[LinkedFacilityResponse]
+
+
+class SourceReferenceList(CamelModel):
+    source_references: list[SourceReferenceResponse]

@@ -99,3 +99,17 @@ async def test_register_ella_rock_link_facility_and_approve(
     approved_fac = await http.post(f"{BASE}/facilities/{fac_id}:approve")
     assert approved_fac.status_code == 200, approved_fac.text
     assert approved_fac.json()["status"] == "approved"
+
+    assert (await http.get(f"{BASE}/destinations")).status_code == 200
+    assert (await http.get(f"{BASE}/destinations/{dest_id}")).status_code == 200
+    assert (await http.get(f"{BASE}/facilities")).status_code == 200
+    assert (await http.get(f"{BASE}/facilities/{fac_id}")).status_code == 200
+    cats_resp = await http.get(f"{BASE}/categories")
+    assert cats_resp.status_code == 200
+    assert len(cats_resp.json()["categories"]) == 27
+    linked_resp = await http.get(f"{BASE}/destinations/{dest_id}/facilities")
+    assert linked_resp.status_code == 200
+    assert len(linked_resp.json()["facilities"]) == 1
+    refs_resp = await http.get(f"{BASE}/source-references", params={"destinationId": dest_id})
+    assert refs_resp.status_code == 200
+    assert len(refs_resp.json()["sourceReferences"]) == 1

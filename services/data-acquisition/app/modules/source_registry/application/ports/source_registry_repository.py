@@ -8,6 +8,7 @@ The use cases only know this abstract class. Two classes implement it:
 To add a query: add an abstract method here, then implement it in both classes.
 """
 
+import builtins
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from uuid import UUID
@@ -23,6 +24,7 @@ from app.modules.source_registry.domain.value_objects import (
     CategoryType,
     Coordinates,
     PlaceName,
+    RecordStatus,
     ReferenceUrl,
     SourceName,
 )
@@ -34,6 +36,42 @@ class SourcePage:
 
     sources: list[AcquisitionSource]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class DestinationPage:
+    """One page of destinations and total count."""
+
+    destinations: list[Destination]
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class FacilityPage:
+    """One page of facilities and total count."""
+
+    facilities: list[Facility]
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryRecord:
+    """Seeded reference category record."""
+
+    id: UUID
+    code: str
+    name: str
+    type: CategoryType
+    is_active: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedFacilityRecord:
+    """Facility linked to a destination along with measured distance."""
+
+    facility: Facility
+    distance_meters: float
+    distance_type: str
 
 
 class SourceRegistryRepository(ABC):
@@ -121,3 +159,48 @@ class SourceRegistryRepository(ABC):
         facility_id: UUID | None,
     ) -> bool:
         """True if the same URL is already recorded for this destination or facility."""
+
+    @abstractmethod
+    async def list_destinations(
+        self,
+        *,
+        status: RecordStatus | None,
+        gn_identifier: str | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> DestinationPage:
+        """One page of destinations sorted by name, with optional filters."""
+
+    @abstractmethod
+    async def list_facilities(
+        self,
+        *,
+        status: RecordStatus | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> FacilityPage:
+        """One page of facilities sorted by name, with optional filters."""
+
+    @abstractmethod
+    async def list_categories(
+        self,
+        *,
+        category_type: CategoryType | None,
+        active_only: bool,
+    ) -> builtins.list[CategoryRecord]:
+        """Reference categories ordered by type and code."""
+
+    @abstractmethod
+    async def list_destination_facilities(self, destination_id: UUID) -> builtins.list[LinkedFacilityRecord]:
+        """Facilities linked to `destination_id` ordered by distance."""
+
+    @abstractmethod
+    async def list_source_references(
+        self,
+        *,
+        destination_id: UUID | None,
+        facility_id: UUID | None,
+    ) -> builtins.list[SourceReference]:
+        """Supporting source references filtered optionally by owner."""

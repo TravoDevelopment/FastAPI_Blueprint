@@ -207,3 +207,30 @@ async def test_use_cases_register_link_approve_and_enforce_category_types() -> N
         await use_cases.add_source_reference(
             AddSourceReferenceCommand(url="https://example.com/ella", destination_id=dest.id)
         )
+
+    repo.category_codes["HIKING_TREKKING"] = (dest_cat, CategoryType.DESTINATION)
+    repo.category_codes["PARKING_FACILITIES"] = (fac_cat, CategoryType.FACILITY)
+
+    dest_page = await use_cases.list_destinations(
+        status=RecordStatus.APPROVED, gn_identifier="GN-123", name_contains="ella", offset=0, limit=10
+    )
+    assert dest_page.total == 1
+    assert (await use_cases.get_destination(dest.id)).id == dest.id
+
+    fac_page = await use_cases.list_facilities(
+        status=RecordStatus.APPROVED, name_contains="parking", offset=0, limit=10
+    )
+    assert fac_page.total == 1
+    assert (await use_cases.get_facility(facility.id)).id == facility.id
+
+    cats = await use_cases.list_categories(category_type=CategoryType.DESTINATION)
+    assert [c.code for c in cats] == ["HIKING_TREKKING"]
+
+    linked = await use_cases.list_destination_facilities(dest.id)
+    assert len(linked) == 1
+    assert linked[0].facility.id == facility.id
+    assert linked[0].distance_meters == 150.0
+
+    refs = await use_cases.list_source_references(destination_id=dest.id)
+    assert len(refs) == 1
+    assert refs[0].url.value == "https://example.com/ella"

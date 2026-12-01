@@ -33,16 +33,24 @@ from app.modules.source_registry.application.use_cases import (
     SourceRegistryUseCases,
     UpdateSourceCommand,
 )
+from app.modules.source_registry.domain.value_objects import CategoryType, RecordStatus
 from app.modules.source_registry.schemas import (
+    CategoryList,
+    CategoryResponse,
     DestinationCreate,
+    DestinationFacilityList,
     DestinationFacilityResponse,
+    DestinationList,
     DestinationResponse,
     FacilityCreate,
+    FacilityList,
     FacilityResponse,
+    LinkedFacilityResponse,
     LinkFacilityRequest,
     SourceCreate,
     SourceList,
     SourceReferenceCreate,
+    SourceReferenceList,
     SourceReferenceResponse,
     SourceResponse,
     SourceUpdate,
@@ -377,3 +385,144 @@ async def approve_facility(
     use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
 ) -> FacilityResponse:
     return FacilityResponse.from_entity(await use_cases.approve_facility(facility_id))
+
+
+@registry_router.get(
+    "/destinations",
+    response_model=DestinationList,
+    operation_id="listDestinations",
+    summary="List Destinations",
+    responses=COMMON_ERRORS,
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_destinations(
+    page: Pagination,
+    status: Annotated[RecordStatus | None, Query()] = None,
+    gn_identifier: Annotated[str | None, Query(alias="gnIdentifier")] = None,
+    name: Annotated[str | None, Query()] = None,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> DestinationList:
+    result = await use_cases.list_destinations(
+        status=status,
+        gn_identifier=gn_identifier,
+        name_contains=name,
+        offset=page.offset,
+        limit=page.page_size,
+    )
+    return DestinationList(
+        destinations=[DestinationResponse.from_entity(d) for d in result.destinations],
+        page_info=PageInfo(page=page.page, page_size=page.page_size, total_count=result.total),
+    )
+
+
+@registry_router.get(
+    "/destinations/{destination_id}",
+    response_model=DestinationResponse,
+    operation_id="getDestination",
+    summary="Get Destination",
+    responses={**COMMON_ERRORS, 404: _problem("Destination not found")},
+    dependencies=READ_LIMIT,
+)
+@inject
+async def get_destination(
+    destination_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> DestinationResponse:
+    return DestinationResponse.from_entity(await use_cases.get_destination(destination_id))
+
+
+@registry_router.get(
+    "/facilities",
+    response_model=FacilityList,
+    operation_id="listFacilities",
+    summary="List Facilities",
+    responses=COMMON_ERRORS,
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_facilities(
+    page: Pagination,
+    status: Annotated[RecordStatus | None, Query()] = None,
+    name: Annotated[str | None, Query()] = None,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> FacilityList:
+    result = await use_cases.list_facilities(
+        status=status,
+        name_contains=name,
+        offset=page.offset,
+        limit=page.page_size,
+    )
+    return FacilityList(
+        facilities=[FacilityResponse.from_entity(f) for f in result.facilities],
+        page_info=PageInfo(page=page.page, page_size=page.page_size, total_count=result.total),
+    )
+
+
+@registry_router.get(
+    "/facilities/{facility_id}",
+    response_model=FacilityResponse,
+    operation_id="getFacility",
+    summary="Get Facility",
+    responses={**COMMON_ERRORS, 404: _problem("Facility not found")},
+    dependencies=READ_LIMIT,
+)
+@inject
+async def get_facility(
+    facility_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> FacilityResponse:
+    return FacilityResponse.from_entity(await use_cases.get_facility(facility_id))
+
+
+@registry_router.get(
+    "/categories",
+    response_model=CategoryList,
+    operation_id="listCategories",
+    summary="List Categories",
+    responses=COMMON_ERRORS,
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_categories(
+    type: Annotated[CategoryType | None, Query()] = None,
+    active_only: Annotated[bool, Query(alias="activeOnly")] = True,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> CategoryList:
+    categories = await use_cases.list_categories(category_type=type, active_only=active_only)
+    return CategoryList(categories=[CategoryResponse.from_record(c) for c in categories])
+
+
+@registry_router.get(
+    "/destinations/{destination_id}/facilities",
+    response_model=DestinationFacilityList,
+    operation_id="listDestinationFacilities",
+    summary="List Destination Facilities",
+    responses={**COMMON_ERRORS, 404: _problem("Destination not found")},
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_destination_facilities(
+    destination_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> DestinationFacilityList:
+    linked = await use_cases.list_destination_facilities(destination_id)
+    return DestinationFacilityList(facilities=[LinkedFacilityResponse.from_record(item) for item in linked])
+
+
+@registry_router.get(
+    "/source-references",
+    response_model=SourceReferenceList,
+    operation_id="listSourceReferences",
+    summary="List Source References",
+    responses=COMMON_ERRORS,
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_source_references(
+    destination_id: Annotated[UUID | None, Query(alias="destinationId")] = None,
+    facility_id: Annotated[UUID | None, Query(alias="facilityId")] = None,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> SourceReferenceList:
+    refs = await use_cases.list_source_references(destination_id=destination_id, facility_id=facility_id)
+    return SourceReferenceList(source_references=[SourceReferenceResponse.from_entity(r) for r in refs])

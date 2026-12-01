@@ -14,12 +14,21 @@ commits (the request does) and never checks roles (the router's access check doe
 are injected by container.py, so unit tests pass in-memory fakes.
 """
 
+import builtins
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
 
-from app.modules.source_registry.application.ports import EventPublisher, SourcePage, SourceRegistryRepository
+from app.modules.source_registry.application.ports import (
+    CategoryRecord,
+    DestinationPage,
+    EventPublisher,
+    FacilityPage,
+    LinkedFacilityRecord,
+    SourcePage,
+    SourceRegistryRepository,
+)
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
     Destination,
@@ -37,6 +46,7 @@ from app.modules.source_registry.domain.value_objects import (
     CategoryType,
     Coordinates,
     PlaceName,
+    RecordStatus,
     ReferenceUrl,
     SourceDescription,
     SourceName,
@@ -342,3 +352,64 @@ class SourceRegistryUseCases:
         await self.repository.update_facility(facility)
         self.events.publish_after_commit(facility.pull_events())
         return facility
+
+    async def list_destinations(
+        self,
+        *,
+        status: RecordStatus | None,
+        gn_identifier: str | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> DestinationPage:
+        return await self.repository.list_destinations(
+            status=status,
+            gn_identifier=gn_identifier,
+            name_contains=name_contains,
+            offset=offset,
+            limit=limit,
+        )
+
+    async def get_destination(self, destination_id: UUID) -> Destination:
+        return await self.repository.get_destination(destination_id)
+
+    async def list_facilities(
+        self,
+        *,
+        status: RecordStatus | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> FacilityPage:
+        return await self.repository.list_facilities(
+            status=status,
+            name_contains=name_contains,
+            offset=offset,
+            limit=limit,
+        )
+
+    async def get_facility(self, facility_id: UUID) -> Facility:
+        return await self.repository.get_facility(facility_id)
+
+    async def list_categories(
+        self,
+        *,
+        category_type: CategoryType | None = None,
+        active_only: bool = True,
+    ) -> builtins.list[CategoryRecord]:
+        return await self.repository.list_categories(category_type=category_type, active_only=active_only)
+
+    async def list_destination_facilities(self, destination_id: UUID) -> builtins.list[LinkedFacilityRecord]:
+        await self.repository.get_destination(destination_id)
+        return await self.repository.list_destination_facilities(destination_id)
+
+    async def list_source_references(
+        self,
+        *,
+        destination_id: UUID | None = None,
+        facility_id: UUID | None = None,
+    ) -> builtins.list[SourceReference]:
+        return await self.repository.list_source_references(
+            destination_id=destination_id,
+            facility_id=facility_id,
+        )

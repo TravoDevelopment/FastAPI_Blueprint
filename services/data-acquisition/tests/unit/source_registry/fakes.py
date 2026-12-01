@@ -1,10 +1,19 @@
 """In-memory source registry ports for use-case tests."""
 
+import builtins
 from collections.abc import Sequence
 from copy import deepcopy
 from uuid import UUID
 
-from app.modules.source_registry.application.ports import EventPublisher, SourcePage, SourceRegistryRepository
+from app.modules.source_registry.application.ports import (
+    CategoryRecord,
+    DestinationPage,
+    EventPublisher,
+    FacilityPage,
+    LinkedFacilityRecord,
+    SourcePage,
+    SourceRegistryRepository,
+)
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
     Destination,
@@ -23,6 +32,7 @@ from app.modules.source_registry.domain.value_objects import (
     CategoryType,
     Coordinates,
     PlaceName,
+    RecordStatus,
     ReferenceUrl,
     SourceName,
 )
@@ -165,6 +175,89 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
             ref.url.value == url.value and ref.destination_id == destination_id and ref.facility_id == facility_id
             for ref in self.source_references.values()
         )
+
+    async def list_destinations(
+        self,
+        *,
+        status: RecordStatus | None,
+        gn_identifier: str | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> DestinationPage:
+        name_filter = name_contains.casefold() if name_contains is not None else None
+        gn_filter = gn_identifier.strip() if gn_identifier is not None else None
+        matches = sorted(
+            (
+                d
+                for d in self.destinations.values()
+                if (status is None or d.status is status)
+                and (gn_filter is None or d.gn_identifier == gn_filter)
+                and (name_filter is None or name_filter in d.name.value.casefold())
+            ),
+            key=lambda d: (d.name.value.casefold(), d.id),
+        )
+        return DestinationPage(destinations=deepcopy(matches[offset : offset + limit]), total=len(matches))
+
+    async def list_facilities(
+        self,
+        *,
+        status: RecordStatus | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> FacilityPage:
+        name_filter = name_contains.casefold() if name_contains is not None else None
+        matches = sorted(
+            (
+                f
+                for f in self.facilities.values()
+                if (status is None or f.status is status)
+                and (name_filter is None or name_filter in f.name.value.casefold())
+            ),
+            key=lambda f: (f.name.value.casefold(), f.id),
+        )
+        return FacilityPage(facilities=deepcopy(matches[offset : offset + limit]), total=len(matches))
+
+    async def list_categories(
+        self,
+        *,
+        category_type: CategoryType | None,
+        active_only: bool,
+    ) -> builtins.list[CategoryRecord]:
+        del active_only
+        records = [
+            CategoryRecord(id=cid, code=code, name=code.title(), type=ctype, is_active=True)
+            for code, (cid, ctype) in self.category_codes.items()
+            if (category_type is None or ctype is category_type)
+        ]
+        return sorted(records, key=lambda r: (r.type.value, r.code))
+
+    async def list_destination_facilities(self, destination_id: UUID) -> builtins.list[LinkedFacilityRecord]:
+        linked = [
+            LinkedFacilityRecord(
+                facility=deepcopy(self.facilities[link.facility_id]),
+                distance_meters=link.distance_meters,
+                distance_type=link.distance_type,
+            )
+            for link in self.links.values()
+            if link.destination_id == destination_id and link.facility_id in self.facilities
+        ]
+        return sorted(linked, key=lambda item: (item.distance_meters, item.facility.name.value.casefold()))
+
+    async def list_source_references(
+        self,
+        *,
+        destination_id: UUID | None,
+        facility_id: UUID | None,
+    ) -> builtins.list[SourceReference]:
+        matches = [
+            deepcopy(ref)
+            for ref in self.source_references.values()
+            if (destination_id is None or ref.destination_id == destination_id)
+            and (facility_id is None or ref.facility_id == facility_id)
+        ]
+        return sorted(matches, key=lambda ref: ref.collected_at, reverse=True)
 
 
 class FakeEventPublisher(EventPublisher):

@@ -7,13 +7,21 @@ business rules here, and no commit: the request commits when the response is suc
 SourceInUse is raised when a scraping job FK RESTRICT prevents deletion (IntegrityError from DB).
 """
 
+import builtins
 from uuid import UUID
 
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.source_registry.application.ports import SourcePage, SourceRegistryRepository
+from app.modules.source_registry.application.ports import (
+    CategoryRecord,
+    DestinationPage,
+    FacilityPage,
+    LinkedFacilityRecord,
+    SourcePage,
+    SourceRegistryRepository,
+)
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
     Destination,
@@ -38,6 +46,7 @@ from app.modules.source_registry.domain.value_objects import (
     SourceDescription,
     SourceName,
     SourceUrlList,
+    VerificationStatus,
 )
 from app.modules.source_registry.infrastructure.persistence.models import (
     AcquisitionSourceModel,
@@ -369,3 +378,127 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
+
+    async def list_destinations(
+        self,
+        *,
+        status: RecordStatus | None,
+        gn_identifier: str | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> DestinationPage:
+        conditions = []
+        if status is not None:
+            conditions.append(DestinationModel.status == status.value)
+        if gn_identifier is not None:
+            conditions.append(DestinationModel.gn_identifier == gn_identifier.strip())
+        if name_contains is not None:
+            conditions.append(DestinationModel.name_key.contains(name_contains.casefold(), autoescape=True))
+
+        total = await self.session.scalar(select(func.count()).select_from(DestinationModel).where(*conditions))
+        rows = await self.session.scalars(
+            select(DestinationModel)
+            .where(*conditions)
+            .order_by(DestinationModel.name_key, DestinationModel.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        destinations = [await self._to_destination(row) for row in rows]
+        return DestinationPage(destinations=destinations, total=total or 0)
+
+    async def list_facilities(
+        self,
+        *,
+        status: RecordStatus | None,
+        name_contains: str | None,
+        offset: int,
+        limit: int,
+    ) -> FacilityPage:
+        conditions = []
+        if status is not None:
+            conditions.append(FacilityModel.status == status.value)
+        if name_contains is not None:
+            conditions.append(FacilityModel.name_key.contains(name_contains.casefold(), autoescape=True))
+
+        total = await self.session.scalar(select(func.count()).select_from(FacilityModel).where(*conditions))
+        rows = await self.session.scalars(
+            select(FacilityModel)
+            .where(*conditions)
+            .order_by(FacilityModel.name_key, FacilityModel.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        facilities = [await self._to_facility(row) for row in rows]
+        return FacilityPage(facilities=facilities, total=total or 0)
+
+    async def list_categories(
+        self,
+        *,
+        category_type: CategoryType | None,
+        active_only: bool,
+    ) -> builtins.list[CategoryRecord]:
+        conditions = []
+        if category_type is not None:
+            conditions.append(CategoryModel.type == category_type.value)
+        if active_only:
+            conditions.append(CategoryModel.is_active.is_(True))
+        rows = await self.session.scalars(
+            select(CategoryModel).where(*conditions).order_by(CategoryModel.type, CategoryModel.code)
+        )
+        return [
+            CategoryRecord(
+                id=row.id,
+                code=row.code,
+                name=row.name,
+                type=CategoryType(row.type),
+                is_active=row.is_active,
+            )
+            for row in rows
+        ]
+
+    async def list_destination_facilities(self, destination_id: UUID) -> builtins.list[LinkedFacilityRecord]:
+        rows = (
+            await self.session.execute(
+                select(FacilityModel, DestinationFacilityModel.distance_meters, DestinationFacilityModel.distance_type)
+                .join(DestinationFacilityModel, DestinationFacilityModel.facility_id == FacilityModel.id)
+                .where(DestinationFacilityModel.destination_id == destination_id)
+                .order_by(DestinationFacilityModel.distance_meters, FacilityModel.name_key)
+            )
+        ).all()
+        return [
+            LinkedFacilityRecord(
+                facility=await self._to_facility(fac_row),
+                distance_meters=distance_meters,
+                distance_type=distance_type,
+            )
+            for fac_row, distance_meters, distance_type in rows
+        ]
+
+    async def list_source_references(
+        self,
+        *,
+        destination_id: UUID | None,
+        facility_id: UUID | None,
+    ) -> builtins.list[SourceReference]:
+        conditions = []
+        if destination_id is not None:
+            conditions.append(SourceReferenceModel.destination_id == destination_id)
+        if facility_id is not None:
+            conditions.append(SourceReferenceModel.facility_id == facility_id)
+        rows = await self.session.scalars(
+            select(SourceReferenceModel).where(*conditions).order_by(SourceReferenceModel.collected_at.desc())
+        )
+        return [
+            SourceReference(
+                id=row.id,
+                url=ReferenceUrl(row.url),
+                destination_id=row.destination_id,
+                facility_id=row.facility_id,
+                collected_at=row.collected_at,
+                verification_status=VerificationStatus(row.verification_status),
+                created_at=row.created_at,
+                updated_at=row.updated_at,
+            )
+            for row in rows
+        ]
