@@ -8,6 +8,12 @@ from app.modules.source_registry.infrastructure.persistence.models import (  # n
     DestinationModel,
     FacilityModel,
     SourceReferenceModel,
+from app.modules.scraping_jobs.infrastructure.persistence.models import (
+    JobAttemptModel,  # noqa: F401
+    ParentExecutionModel,  # noqa: F401
+    ScheduleOccurrenceModel,  # noqa: F401
+    ScrapingJobModel,  # noqa: F401
+    ScrapingScheduleModel,  # noqa: F401
 )
 
 __all__ = ["Base"]

@@ -4,6 +4,7 @@ from platform_kit.database import Database, UnitOfWork
 from app.core.config import config
 from app.modules.discovery.container import DiscoveryContainer
 from app.modules.source_registry.container import SourceRegistryContainer
+from app.modules.scraping_jobs.container import ScrapingJobsContainer
 
 
 class Container(containers.DeclarativeContainer):
@@ -23,3 +24,4 @@ class Container(containers.DeclarativeContainer):
 
     source_registry = providers.Container(SourceRegistryContainer, db=db, uow=uow)
     discovery = providers.Container(DiscoveryContainer, source_registry_use_cases=source_registry.use_cases)
+    scraping_jobs = providers.Container(ScrapingJobsContainer, db=db, uow=uow)

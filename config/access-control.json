@@ -110,6 +110,27 @@
           "listCategories",
           "listDestinationFacilities",
           "listSourceReferences"
+    "dataAcquisitionScrapingJobs": {
+      "name": "Data Acquisition: scraping jobs",
+      "description": "Manage scraping schedules, parent executions, and child job workflows.",
+      "endpoints": {
+        "data-acquisition": [
+          "getScrapingJob",
+          "listScrapingJobsByParentExecution",
+          "beginScrapingJob",
+          "recordScrapingResult",
+          "beginScrapingReviewHandoff",
+          "acceptScrapingReviewHandoff",
+          "failScrapingJob",
+          "cancelScrapingJob",
+          "createScrapingSchedule",
+          "enableScrapingSchedule",
+          "disableScrapingSchedule",
+          "deleteScrapingSchedule",
+          "startParentExecution",
+          "discoverAndCreateScrapingJobs",
+          "claimScheduleOccurrence",
+          "reconcileParentExecution"
         ]
       }
     }
@@ -122,6 +143,7 @@
       "ownAccount",
       "monitoringItems",
       "dataAcquisitionSourceRegistry"
+      "dataAcquisitionScrapingJobs"
     ],
     "admin": [
       "ownAccount",
@@ -131,6 +153,7 @@
       "dataAcquisitionSourceRegistry",
       "dataAcquisitionDiscovery",
       "dataAcquisitionPlaceRegistry"
+      "dataAcquisitionScrapingJobs"
     ]
   }
 }
