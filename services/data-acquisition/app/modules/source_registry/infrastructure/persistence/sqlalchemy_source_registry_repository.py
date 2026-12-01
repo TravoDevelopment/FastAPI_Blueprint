@@ -9,19 +9,46 @@ SourceInUse is raised when a scraping job FK RESTRICT prevents deletion (Integri
 
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.source_registry.application.ports import SourcePage, SourceRegistryRepository
-from app.modules.source_registry.domain.entities import AcquisitionSource
-from app.modules.source_registry.domain.exceptions import SourceInUse, SourceNameTaken, SourceNotFound
+from app.modules.source_registry.domain.entities import (
+    AcquisitionSource,
+    Destination,
+    DestinationFacility,
+    Facility,
+    SourceReference,
+)
+from app.modules.source_registry.domain.exceptions import (
+    DuplicateRegistryRecord,
+    InvalidFacilityLink,
+    RegistryRecordNotFound,
+    SourceInUse,
+    SourceNameTaken,
+    SourceNotFound,
+)
 from app.modules.source_registry.domain.value_objects import (
+    CategoryType,
+    Coordinates,
+    PlaceName,
+    RecordStatus,
+    ReferenceUrl,
     SourceDescription,
     SourceName,
     SourceUrlList,
 )
-from app.modules.source_registry.infrastructure.persistence.models import AcquisitionSourceModel
+from app.modules.source_registry.infrastructure.persistence.models import (
+    AcquisitionSourceModel,
+    CategoryModel,
+    DestinationFacilityModel,
+    DestinationModel,
+    FacilityModel,
+    SourceReferenceModel,
+    destination_categories,
+    facility_categories,
+)
 
 
 class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
@@ -123,6 +150,222 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             source_urls=SourceUrlList(row.source_urls),
             created_by=row.created_by,
             updated_by=row.updated_by,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    async def add_destination(self, destination: Destination) -> None:
+        row = DestinationModel(
+            id=destination.id,
+            name=destination.name.value,
+            name_key=destination.name.value.casefold(),
+            gn_identifier=destination.gn_identifier,
+            latitude=destination.coordinates.latitude,
+            longitude=destination.coordinates.longitude,
+            description=destination.description,
+            status=destination.status.value,
+            version=1,
+        )
+        self.session.add(row)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise DuplicateRegistryRecord(f"Destination {destination.name.value!r} already exists") from exc
+        if destination.category_ids:
+            await self.session.execute(
+                insert(destination_categories),
+                [{"destination_id": destination.id, "category_id": cid} for cid in destination.category_ids],
+            )
+            await self.session.flush()
+        destination.created_at, destination.updated_at = row.created_at, row.updated_at
+
+    async def get_destination(self, destination_id: UUID) -> Destination:
+        row = await self.session.get(DestinationModel, destination_id, populate_existing=True)
+        if row is None:
+            raise RegistryRecordNotFound()
+        return await self._to_destination(row)
+
+    async def update_destination(self, destination: Destination) -> None:
+        row = await self.session.get(DestinationModel, destination.id)
+        if row is None:
+            raise RegistryRecordNotFound()
+        row.name = destination.name.value
+        row.name_key = destination.name.value.casefold()
+        row.gn_identifier = destination.gn_identifier
+        row.latitude = destination.coordinates.latitude
+        row.longitude = destination.coordinates.longitude
+        row.description = destination.description
+        row.status = destination.status.value
+        row.version += 1
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise DuplicateRegistryRecord(f"Destination {destination.name.value!r} already exists") from exc
+        await self.session.refresh(row, ["updated_at"])
+        destination.updated_at = row.updated_at
+
+    async def add_facility(self, facility: Facility) -> None:
+        row = FacilityModel(
+            id=facility.id,
+            name=facility.name.value,
+            name_key=facility.name.value.casefold(),
+            latitude=facility.coordinates.latitude,
+            longitude=facility.coordinates.longitude,
+            details=facility.details,
+            status=facility.status.value,
+            version=1,
+        )
+        self.session.add(row)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise DuplicateRegistryRecord(f"Facility {facility.name.value!r} already exists") from exc
+        if facility.category_ids:
+            await self.session.execute(
+                insert(facility_categories),
+                [{"facility_id": facility.id, "category_id": cid} for cid in facility.category_ids],
+            )
+            await self.session.flush()
+        facility.created_at, facility.updated_at = row.created_at, row.updated_at
+
+    async def get_facility(self, facility_id: UUID) -> Facility:
+        row = await self.session.get(FacilityModel, facility_id, populate_existing=True)
+        if row is None:
+            raise RegistryRecordNotFound()
+        return await self._to_facility(row)
+
+    async def update_facility(self, facility: Facility) -> None:
+        row = await self.session.get(FacilityModel, facility.id)
+        if row is None:
+            raise RegistryRecordNotFound()
+        row.name = facility.name.value
+        row.name_key = facility.name.value.casefold()
+        row.latitude = facility.coordinates.latitude
+        row.longitude = facility.coordinates.longitude
+        row.details = dict(facility.details)
+        row.status = facility.status.value
+        row.version += 1
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise DuplicateRegistryRecord(f"Facility {facility.name.value!r} already exists") from exc
+        await self.session.refresh(row, ["updated_at"])
+        facility.updated_at = row.updated_at
+
+    async def get_category_types(self, category_ids: tuple[UUID, ...]) -> dict[UUID, CategoryType]:
+        if not category_ids:
+            return {}
+        rows = await self.session.scalars(
+            select(CategoryModel).where(
+                CategoryModel.id.in_(category_ids),
+                CategoryModel.is_active.is_(True),
+            )
+        )
+        return {row.id: CategoryType(row.type) for row in rows}
+
+    async def add_destination_facility(self, link: DestinationFacility) -> None:
+        row = DestinationFacilityModel(
+            destination_id=link.destination_id,
+            facility_id=link.facility_id,
+            distance_meters=link.distance_meters,
+            distance_type=link.distance_type,
+        )
+        self.session.add(row)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise InvalidFacilityLink("Facility is already linked to this destination") from exc
+
+    async def add_source_reference(self, source: SourceReference) -> None:
+        row = SourceReferenceModel(
+            id=source.id,
+            url=source.url.value,
+            destination_id=source.destination_id,
+            facility_id=source.facility_id,
+            collected_at=source.collected_at,
+            verification_status=source.verification_status.value,
+            version=1,
+        )
+        self.session.add(row)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise DuplicateRegistryRecord("Source reference already exists for this record") from exc
+        source.created_at, source.updated_at = row.created_at, row.updated_at
+
+    async def find_destination(self, *, name: PlaceName, gn_identifier: str) -> Destination | None:
+        row = await self.session.scalar(
+            select(DestinationModel).where(
+                DestinationModel.name_key == name.value.casefold(),
+                DestinationModel.gn_identifier == gn_identifier.strip(),
+            )
+        )
+        return None if row is None else await self._to_destination(row)
+
+    async def find_facility(self, *, name: PlaceName, coordinates: Coordinates) -> Facility | None:
+        row = await self.session.scalar(
+            select(FacilityModel).where(
+                FacilityModel.name_key == name.value.casefold(),
+                FacilityModel.latitude == coordinates.latitude,
+                FacilityModel.longitude == coordinates.longitude,
+            )
+        )
+        return None if row is None else await self._to_facility(row)
+
+    async def get_category_ids_by_codes(self, codes: tuple[str, ...], *, expected: CategoryType) -> dict[str, UUID]:
+        normalized = tuple(code.strip().upper() for code in codes if code.strip())
+        if not normalized:
+            return {}
+        rows = await self.session.scalars(
+            select(CategoryModel).where(
+                CategoryModel.code.in_(normalized),
+                CategoryModel.type == expected.value,
+                CategoryModel.is_active.is_(True),
+            )
+        )
+        return {row.code: row.id for row in rows}
+
+    async def source_reference_exists(
+        self,
+        *,
+        url: ReferenceUrl,
+        destination_id: UUID | None,
+        facility_id: UUID | None,
+    ) -> bool:
+        query = select(SourceReferenceModel.id).where(SourceReferenceModel.url == url.value)
+        if destination_id is not None:
+            query = query.where(SourceReferenceModel.destination_id == destination_id)
+        else:
+            query = query.where(SourceReferenceModel.facility_id == facility_id)
+        return await self.session.scalar(query.limit(1)) is not None
+
+    async def _to_destination(self, row: DestinationModel) -> Destination:
+        category_rows = await self.session.scalars(
+            select(destination_categories.c.category_id).where(destination_categories.c.destination_id == row.id)
+        )
+        return Destination(
+            id=row.id,
+            name=PlaceName(row.name),
+            gn_identifier=row.gn_identifier,
+            coordinates=Coordinates(row.latitude, row.longitude),
+            category_ids=tuple(category_rows),
+            description=row.description,
+            status=RecordStatus(row.status),
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    async def _to_facility(self, row: FacilityModel) -> Facility:
+        category_rows = await self.session.scalars(
+            select(facility_categories.c.category_id).where(facility_categories.c.facility_id == row.id)
+        )
+        return Facility(
+            id=row.id,
+            name=PlaceName(row.name),
+            coordinates=Coordinates(row.latitude, row.longitude),
+            category_ids=tuple(category_rows),
+            details=dict(row.details),
+            status=RecordStatus(row.status),
             created_at=row.created_at,
             updated_at=row.updated_at,
         )

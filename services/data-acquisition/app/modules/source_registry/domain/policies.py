@@ -15,17 +15,31 @@ AcquisitionSource is checked, and a rule cannot be skipped.
     ensure_details_changed(source, ...)            -> raises SourceNotModified if nothing changed
 """
 
+from collections.abc import Sequence
 from types import EllipsisType
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from app.modules.source_registry.domain.exceptions import (
+    DuplicateRegistryRecord,
+    InvalidCategoryAssignment,
+    InvalidFacilityLink,
+    InvalidGnIdentifier,
+    InvalidRecordState,
+    InvalidSourceOwner,
     SourceAlreadyDisabled,
     SourceAlreadyEnabled,
     SourceMustBeDisabled,
     SourceNameTaken,
     SourceNotModified,
 )
-from app.modules.source_registry.domain.value_objects import SourceName, SourceUrlList
+from app.modules.source_registry.domain.value_objects import (
+    CategoryType,
+    PlaceName,
+    RecordStatus,
+    SourceName,
+    SourceUrlList,
+)
 
 if TYPE_CHECKING:  # type hints only: entities.py imports this file, so no runtime import back
     from app.modules.source_registry.domain.entities import AcquisitionSource
@@ -71,3 +85,68 @@ def ensure_details_changed(
     urls_same = urls is None or {u.value for u in urls.urls} == {u.value for u in source.source_urls.urls}
     if name_same and desc_same and urls_same:
         raise SourceNotModified("No fields were changed")
+
+
+def ensure_can_approve(status: RecordStatus) -> None:
+    """Only pending records can be approved."""
+    if status is not RecordStatus.PENDING:
+        raise InvalidRecordState("Only pending records can be approved")
+
+
+def ensure_can_reject(status: RecordStatus) -> None:
+    """Only pending records can be rejected."""
+    if status is not RecordStatus.PENDING:
+        raise InvalidRecordState("Only pending records can be rejected")
+
+
+def ensure_can_archive(status: RecordStatus) -> None:
+    """Only approved destinations can be archived."""
+    if status is not RecordStatus.APPROVED:
+        raise InvalidRecordState("Only approved destinations can be archived")
+
+
+def ensure_can_update(status: RecordStatus) -> None:
+    """Only pending records may be edited without a new review."""
+    if status is not RecordStatus.PENDING:
+        raise InvalidRecordState("Only pending records may be edited without a new review")
+
+
+def ensure_category_assignments(
+    requested_ids: Sequence[UUID],
+    found_types: dict[UUID, CategoryType],
+    *,
+    expected: CategoryType,
+) -> None:
+    """Every requested category ID must exist, be active, and match the expected type."""
+    if any(found_types.get(category_id) is not expected for category_id in requested_ids):
+        raise InvalidCategoryAssignment("Unknown category or wrong category type")
+
+
+def ensure_valid_distance(distance_meters: float) -> None:
+    """Facility distance must be finite and non-negative."""
+    if not 0 <= distance_meters < float("inf"):
+        raise InvalidFacilityLink("Distance must be finite and non-negative")
+
+
+def ensure_gn_identifier_present(value: str) -> None:
+    """GN division identifier is required."""
+    if not value.strip():
+        raise InvalidGnIdentifier("GN identifier is required")
+
+
+def ensure_exactly_one_source_owner(*, destination_id: UUID | None, facility_id: UUID | None) -> None:
+    """A source reference must belong to exactly one destination or facility."""
+    if (destination_id is None) == (facility_id is None):
+        raise InvalidSourceOwner("Source must belong to exactly one destination or facility")
+
+
+def ensure_destination_is_unique(name: PlaceName, *, taken: bool) -> None:
+    """A destination name must be unique within a GN division."""
+    if taken:
+        raise DuplicateRegistryRecord(f"Destination {name.value!r} already exists in this GN division")
+
+
+def ensure_facility_is_unique(name: PlaceName, *, taken: bool) -> None:
+    """A facility name must be unique at its coordinates."""
+    if taken:
+        raise DuplicateRegistryRecord(f"Facility {name.value!r} already exists at these coordinates")

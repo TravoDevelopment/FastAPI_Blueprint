@@ -25,14 +25,32 @@ from platform_kit.http.problems import PROBLEM_JSON
 from app.core.security import rate_limit
 from app.modules.auth.dependencies import CurrentUserDep
 from app.modules.source_registry.application.use_cases import (
+    AddSourceReferenceCommand,
+    LinkFacilityCommand,
+    RegisterDestinationCommand,
+    RegisterFacilityCommand,
     RegisterSourceCommand,
     SourceRegistryUseCases,
     UpdateSourceCommand,
 )
-from app.modules.source_registry.schemas import SourceCreate, SourceList, SourceResponse, SourceUpdate
+from app.modules.source_registry.schemas import (
+    DestinationCreate,
+    DestinationFacilityResponse,
+    DestinationResponse,
+    FacilityCreate,
+    FacilityResponse,
+    LinkFacilityRequest,
+    SourceCreate,
+    SourceList,
+    SourceReferenceCreate,
+    SourceReferenceResponse,
+    SourceResponse,
+    SourceUpdate,
+)
 
-# Mounted under /v1 in app/api.py, so these routes are /v1/sources/...
+# Mounted under /v1 in app/api.py, so these routes are /v1/sources/... and /v1/source-registry/...
 router = APIRouter(prefix="/sources", tags=["sources"], dependencies=[require_access()])
+registry_router = APIRouter(prefix="/source-registry", tags=["source-registry"], dependencies=[require_access()])
 
 READ_LIMIT = [rate_limit("200/minute")]
 WRITE_LIMIT = [rate_limit("60/minute")]
@@ -61,13 +79,13 @@ def _problem(description: str, *, validation: bool = False) -> dict[str, Any]:
     }
 
 
-COMMON_ERRORS = {
+COMMON_ERRORS: dict[int | str, dict[str, Any]] = {
     401: _problem("Missing or invalid bearer token"),
     403: _problem("The caller lacks the operation grant"),
     422: _problem("Invalid request or source details", validation=True),
     429: _problem("Too many requests"),
 }
-SOURCE_ERRORS = {**COMMON_ERRORS, 404: _problem("Source not found")}
+SOURCE_ERRORS: dict[int | str, dict[str, Any]] = {**COMMON_ERRORS, 404: _problem("Source not found")}
 
 
 @router.post(
@@ -221,3 +239,141 @@ async def delete_source(
 ) -> Response:
     await use_cases.delete(source_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@registry_router.post(
+    "/destinations",
+    status_code=status.HTTP_201_CREATED,
+    response_model=DestinationResponse,
+    operation_id="registerDestination",
+    summary="Register Destination",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def register_destination(
+    body: DestinationCreate,
+    request: Request,
+    response: Response,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> DestinationResponse:
+    destination = await use_cases.register_destination(
+        RegisterDestinationCommand(
+            name=body.name,
+            gn_identifier=body.gn_identifier,
+            latitude=body.latitude,
+            longitude=body.longitude,
+            category_ids=tuple(body.category_ids),
+            description=body.description,
+        )
+    )
+    response.headers["Location"] = f"{request.url.path.rstrip('/')}/{destination.id}"
+    return DestinationResponse.from_entity(destination)
+
+
+@registry_router.post(
+    "/facilities",
+    status_code=status.HTTP_201_CREATED,
+    response_model=FacilityResponse,
+    operation_id="registerFacility",
+    summary="Register Facility",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def register_facility(
+    body: FacilityCreate,
+    request: Request,
+    response: Response,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> FacilityResponse:
+    facility = await use_cases.register_facility(
+        RegisterFacilityCommand(
+            name=body.name,
+            latitude=body.latitude,
+            longitude=body.longitude,
+            category_ids=tuple(body.category_ids),
+            details=body.details,
+        )
+    )
+    response.headers["Location"] = f"{request.url.path.rstrip('/')}/{facility.id}"
+    return FacilityResponse.from_entity(facility)
+
+
+@registry_router.post(
+    "/destinations/{destination_id}/facilities",
+    status_code=status.HTTP_201_CREATED,
+    response_model=DestinationFacilityResponse,
+    operation_id="linkDestinationFacility",
+    summary="Link Destination Facility",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def link_destination_facility(
+    destination_id: UUID,
+    body: LinkFacilityRequest,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> DestinationFacilityResponse:
+    link = await use_cases.link_facility(
+        LinkFacilityCommand(
+            destination_id=destination_id,
+            facility_id=body.facility_id,
+            distance_meters=body.distance_meters,
+            distance_type=body.distance_type,
+        )
+    )
+    return DestinationFacilityResponse.from_entity(link)
+
+
+@registry_router.post(
+    "/source-references",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SourceReferenceResponse,
+    operation_id="addSourceReference",
+    summary="Add Source Reference",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def add_source_reference(
+    body: SourceReferenceCreate,
+    request: Request,
+    response: Response,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> SourceReferenceResponse:
+    source = await use_cases.add_source_reference(
+        AddSourceReferenceCommand(
+            url=body.url,
+            destination_id=body.destination_id,
+            facility_id=body.facility_id,
+        )
+    )
+    response.headers["Location"] = f"{request.url.path.rstrip('/')}/{source.id}"
+    return SourceReferenceResponse.from_entity(source)
+
+
+@registry_router.post(
+    "/destinations/{destination_id}:approve",
+    response_model=DestinationResponse,
+    operation_id="approveDestination",
+    summary="Approve Destination",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def approve_destination(
+    destination_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> DestinationResponse:
+    return DestinationResponse.from_entity(await use_cases.approve_destination(destination_id))
+
+
+@registry_router.post(
+    "/facilities/{facility_id}:approve",
+    response_model=FacilityResponse,
+    operation_id="approveFacility",
+    summary="Approve Facility",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def approve_facility(
+    facility_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> FacilityResponse:
+    return FacilityResponse.from_entity(await use_cases.approve_facility(facility_id))

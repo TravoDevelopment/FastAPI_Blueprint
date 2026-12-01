@@ -42,9 +42,13 @@ async def discover_destinations(
     body: DestinationDiscoveryRequest,
     use_cases: DiscoveryUseCasesDep,
 ) -> DestinationDiscoveryResponse:
-    """Preview destination candidates inside the selected GN division without saving them."""
+    """Preview destination candidates inside the selected GN division, optionally persisting them."""
     result = await use_cases.discover_destinations(
-        DiscoverDestinationsCommand(gn_identifier=body.gn_identifier, category_codes=tuple(body.category_codes))
+        DiscoverDestinationsCommand(
+            gn_identifier=body.gn_identifier,
+            category_codes=tuple(body.category_codes),
+            persist=body.persist,
+        )
     )
     return DestinationDiscoveryResponse.from_result(result)
 
@@ -88,6 +92,7 @@ async def discover_area(body: AreaDiscoveryRequest, use_cases: DiscoveryUseCases
             destination_category_codes=tuple(body.destination_category_codes),
             facility_category_codes=tuple(body.facility_category_codes),
             radius_meters=body.radius_meters,
+            persist=body.persist,
         )
     )
     return AreaDiscoveryResponse.from_result(result)

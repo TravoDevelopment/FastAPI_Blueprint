@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 
 import httpx
@@ -16,17 +17,76 @@ from app.modules.discovery.domain.value_objects import (
 
 _DESTINATION_SYSTEM_PROMPT = (
     "You are a geographic research assistant for Sri Lanka. "
-    "Return only a JSON object with a 'candidates' array. "
+    "Search the web for real places and cite real http/https source URLs. "
+    "Return ONLY a JSON object with a 'candidates' array (no markdown or commentary). "
     "Each item must have: name (string), latitude (number), longitude (number), "
     "category_codes (array of strings), description (string), source_urls (array of absolute http/https URLs)."
 )
 
 _FACILITY_SYSTEM_PROMPT = (
     "You are a geographic research assistant for Sri Lanka. "
-    "Return only a JSON object with a 'facilities' array. "
+    "Search the web for real facilities and cite real http/https source URLs. "
+    "Return ONLY a JSON object with a 'facilities' array (no markdown or commentary). "
     "Each item must have: name (string), latitude (number), longitude (number), "
     "category_codes (array of strings), details (string), source_urls (array of absolute http/https URLs)."
 )
+
+_JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+
+def _extract_json_object(raw: str) -> dict[str, Any]:
+    cleaned = _JSON_FENCE_RE.sub("", raw.strip()).strip()
+    try:
+        parsed = json.loads(cleaned)
+    except ValueError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        parsed = json.loads(cleaned[start : end + 1])
+    if not isinstance(parsed, dict):
+        raise ValueError("JSON content must be an object")
+    return parsed
+
+
+async def _search_tavily(
+    *,
+    query: str,
+    api_key: str,
+    timeout_seconds: float,
+    max_results: int = 8,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[dict[str, str]]:
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds, transport=transport) as client:
+            response = await client.post(
+                "https://api.tavily.com/search",
+                json={"api_key": api_key, "query": query, "max_results": max_results, "search_depth": "basic"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise DiscoveryProviderUnavailable("Tavily web search request failed") from exc
+
+    raw_results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(raw_results, list):
+        return []
+    results: list[dict[str, str]] = []
+    for item in raw_results:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        title = item.get("title")
+        snippet = item.get("content")
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            results.append(
+                {
+                    "title": title.strip() if isinstance(title, str) else "",
+                    "url": url.strip(),
+                    "snippet": snippet.strip() if isinstance(snippet, str) else "",
+                }
+            )
+    return results
 
 
 async def _query_groq_json(
@@ -37,9 +97,10 @@ async def _query_groq_json(
     timeout_seconds: float,
     system_prompt: str,
     user_prompt: str,
+    use_browser_search: bool,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Send a structured JSON chat completion request to the Groq API."""
+    """Send a JSON chat completion request to the Groq API (with optional built-in browser_search)."""
     secret = api_key.get_secret_value().strip() if api_key is not None else ""
     if not secret:
         raise DiscoveryProviderUnavailable("Groq API key is not configured yet")
@@ -48,15 +109,18 @@ async def _query_groq_json(
         "Authorization": f"Bearer {secret}",
         "Content-Type": "application/json",
     }
-    body = {
+    body: dict[str, Any] = {
         "model": model,
         "temperature": 0,
-        "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
     }
+    if use_browser_search:
+        body["tools"] = [{"type": "browser_search"}]
+    else:
+        body["response_format"] = {"type": "json_object"}
 
     try:
         async with httpx.AsyncClient(timeout=timeout_seconds, transport=transport) as client:
@@ -76,12 +140,9 @@ async def _query_groq_json(
         raise DiscoveryProviderUnavailable("Groq API returned an empty message")
 
     try:
-        parsed = json.loads(message["content"])
+        return _extract_json_object(message["content"])
     except ValueError as exc:
         raise DiscoveryProviderUnavailable("Groq API returned invalid JSON content") from exc
-    if not isinstance(parsed, dict):
-        raise DiscoveryProviderUnavailable("Groq API JSON content must be an object")
-    return parsed
 
 
 def _parse_coordinates(item: dict[str, Any]) -> Coordinates | None:
@@ -103,6 +164,12 @@ def _parse_str_tuple(value: object) -> tuple[str, ...]:
     return tuple(item.strip() for item in value if isinstance(item, str) and item.strip())
 
 
+def _ground_urls(urls: tuple[str, ...], allowed_urls: set[str] | None) -> tuple[str, ...]:
+    if allowed_urls is None:
+        return urls
+    return tuple(url for url in urls if url in allowed_urls)
+
+
 class _BaseGroqProvider:
     def __init__(
         self,
@@ -110,15 +177,35 @@ class _BaseGroqProvider:
         base_url: str = "https://api.groq.com/openai/v1",
         model: str = "openai/gpt-oss-120b",
         timeout_seconds: float = 30.0,
+        tavily_api_key: SecretStr | None = None,
+        web_search_timeout_seconds: float = 15.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        search_transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
         self.timeout_seconds = timeout_seconds
+        self.tavily_api_key = tavily_api_key
+        self.web_search_timeout_seconds = web_search_timeout_seconds
         self.transport = transport
+        self.search_transport = search_transport
 
-    async def _query_json(self, *, system_prompt: str, user_prompt: str) -> dict[str, Any]:
+    def _require_groq_key(self) -> None:
+        secret = self.api_key.get_secret_value().strip() if self.api_key is not None else ""
+        if not secret:
+            raise DiscoveryProviderUnavailable("Groq API key is not configured yet")
+
+    def _tavily_key(self) -> str:
+        return self.tavily_api_key.get_secret_value().strip() if self.tavily_api_key is not None else ""
+
+    async def _query_json(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        use_browser_search: bool,
+    ) -> dict[str, Any]:
         return await _query_groq_json(
             api_key=self.api_key,
             base_url=self.base_url,
@@ -126,12 +213,13 @@ class _BaseGroqProvider:
             timeout_seconds=self.timeout_seconds,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
+            use_browser_search=use_browser_search,
             transport=self.transport,
         )
 
 
 class GroqDestinationSearchProvider(_BaseGroqProvider, DestinationSearchProvider):
-    """Discover unverified destination candidates inside a GN boundary using the Groq API."""
+    """Discover unverified destination candidates inside a GN boundary using Web Search + Groq API."""
 
     async def search(
         self,
@@ -139,14 +227,43 @@ class GroqDestinationSearchProvider(_BaseGroqProvider, DestinationSearchProvider
         boundary: GNBoundary,
         category_codes: tuple[str, ...],
     ) -> list[DestinationCandidate]:
-        categories = ", ".join(category_codes) if category_codes else "any tourist or notable destination"
+        self._require_groq_key()
+        area_label = (
+            f"{boundary.display_name} (GN {boundary.identifier})" if boundary.display_name else boundary.identifier
+        )
+        readable_categories = (
+            ", ".join(code.replace("_", " ").lower() for code in category_codes)
+            if category_codes
+            else "tourist attractions and landmarks"
+        )
+
+        tavily_key = self._tavily_key()
+        allowed_urls: set[str] | None = None
+        web_section = ""
+        if tavily_key:
+            web_results = await _search_tavily(
+                query=f"{area_label} Sri Lanka {readable_categories}",
+                api_key=tavily_key,
+                timeout_seconds=self.web_search_timeout_seconds,
+                transport=self.search_transport,
+            )
+            if not web_results:
+                return []
+            allowed_urls = {item["url"] for item in web_results}
+            web_section = f"Web search results (cite ONLY these URLs in source_urls): {json.dumps(web_results)}\n"
+
         user_prompt = (
-            f"Find notable places/destinations inside Sri Lanka GN division '{boundary.identifier}' "
-            f"matching categories: {categories}.\n"
+            f"Find notable places/destinations inside Sri Lanka GN division '{area_label}' "
+            f"matching categories: {readable_categories} (category_codes: {list(category_codes)}).\n"
             f"Boundary GeoJSON geometry: {boundary.geojson_geometry}\n"
+            f"{web_section}"
             f'Respond as JSON: {{"candidates": [...]}}'
         )
-        data = await self._query_json(system_prompt=_DESTINATION_SYSTEM_PROMPT, user_prompt=user_prompt)
+        data = await self._query_json(
+            system_prompt=_DESTINATION_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            use_browser_search=not bool(tavily_key),
+        )
 
         raw_candidates = data.get("candidates")
         if not isinstance(raw_candidates, list):
@@ -167,14 +284,14 @@ class GroqDestinationSearchProvider(_BaseGroqProvider, DestinationSearchProvider
                     coordinates=coordinates,
                     category_codes=_parse_str_tuple(item.get("category_codes")),
                     description=description.strip() if isinstance(description, str) else json.dumps(description or ""),
-                    source_urls=_parse_str_tuple(item.get("source_urls")),
+                    source_urls=_ground_urls(_parse_str_tuple(item.get("source_urls")), allowed_urls),
                 )
             )
         return results
 
 
 class GroqFacilitySearchProvider(_BaseGroqProvider, FacilitySearchProvider):
-    """Discover nearby facility candidates around coordinates using the Groq API."""
+    """Discover nearby facility candidates around coordinates using Web Search + Groq API."""
 
     async def search(
         self,
@@ -183,13 +300,40 @@ class GroqFacilitySearchProvider(_BaseGroqProvider, FacilitySearchProvider):
         radius: SearchRadius,
         category_codes: tuple[str, ...],
     ) -> list[FacilityCandidate]:
-        categories = ", ".join(category_codes) if category_codes else "any visitor facility"
+        self._require_groq_key()
+        readable_categories = (
+            ", ".join(code.replace("_", " ").lower() for code in category_codes)
+            if category_codes
+            else "parking, accommodation, and visitor facilities"
+        )
+
+        tavily_key = self._tavily_key()
+        allowed_urls: set[str] | None = None
+        web_section = ""
+        if tavily_key:
+            web_results = await _search_tavily(
+                query=f"Sri Lanka near {center.latitude:.4f},{center.longitude:.4f} {readable_categories}",
+                api_key=tavily_key,
+                timeout_seconds=self.web_search_timeout_seconds,
+                transport=self.search_transport,
+            )
+            if not web_results:
+                return []
+            allowed_urls = {item["url"] for item in web_results}
+            web_section = f"Web search results (cite ONLY these URLs in source_urls): {json.dumps(web_results)}\n"
+
         user_prompt = (
             f"Find facilities within {radius.meters} meters of coordinates "
-            f"({center.latitude}, {center.longitude}) matching categories: {categories}.\n"
+            f"({center.latitude}, {center.longitude}) matching categories: {readable_categories} "
+            f"(category_codes: {list(category_codes)}).\n"
+            f"{web_section}"
             f'Respond as JSON: {{"facilities": [...]}}'
         )
-        data = await self._query_json(system_prompt=_FACILITY_SYSTEM_PROMPT, user_prompt=user_prompt)
+        data = await self._query_json(
+            system_prompt=_FACILITY_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            use_browser_search=not bool(tavily_key),
+        )
 
         raw_facilities = data.get("facilities")
         if not isinstance(raw_facilities, list):
@@ -210,7 +354,7 @@ class GroqFacilitySearchProvider(_BaseGroqProvider, FacilitySearchProvider):
                     coordinates=coordinates,
                     category_codes=_parse_str_tuple(item.get("category_codes")),
                     details=details.strip() if isinstance(details, str) else "",
-                    source_urls=_parse_str_tuple(item.get("source_urls")),
+                    source_urls=_ground_urls(_parse_str_tuple(item.get("source_urls")), allowed_urls),
                 )
             )
         return results

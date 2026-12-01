@@ -12,6 +12,7 @@ from app.modules.discovery.application.ports import (
     FacilitySearchProvider,
     GeographicValidator,
     GNBoundaryProvider,
+    RegistryGateway,
 )
 from app.modules.discovery.domain.exceptions import (
     CandidateOutsideBoundary,
@@ -20,12 +21,15 @@ from app.modules.discovery.domain.exceptions import (
 )
 from app.modules.discovery.domain.policies import (
     ensure_has_source_evidence,
+    ensure_valid_category_codes,
     ensure_within_boundary,
     ensure_within_radius,
     normalize_name,
     valid_source_urls,
 )
 from app.modules.discovery.domain.value_objects import (
+    DESTINATION_CATEGORY_CODES,
+    FACILITY_CATEGORY_CODES,
     Coordinates,
     DestinationCandidate,
     GNSelection,
@@ -42,6 +46,7 @@ class DiscoverDestinationsCommand:
 
     gn_identifier: str
     category_codes: tuple[str, ...] = ()
+    persist: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +55,7 @@ class DestinationDiscoveryResult:
 
     candidates: tuple[DestinationCandidate, ...]
     rejected_count: int
+    persisted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +75,7 @@ class DiscoverAreaCommand:
     destination_category_codes: tuple[str, ...] = ()
     facility_category_codes: tuple[str, ...] = ()
     radius_meters: int = 1000
+    persist: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +84,7 @@ class AreaDiscoveryResult:
 
     destinations: DestinationDiscoveryResult
     nearby_by_destination: tuple[tuple[NearbyFacility, ...], ...]
+    persisted: bool = False
 
 
 class DiscoveryUseCases:
@@ -86,16 +94,21 @@ class DiscoveryUseCases:
         destination_provider: DestinationSearchProvider,
         facility_provider: FacilitySearchProvider,
         geography: GeographicValidator,
+        registry_gateway: RegistryGateway | None = None,
     ) -> None:
         self.boundary_provider = boundary_provider
         self.destination_provider = destination_provider
         self.facility_provider = facility_provider
         self.geography = geography
+        self.registry_gateway = registry_gateway
 
     async def discover_destinations(self, command: DiscoverDestinationsCommand) -> DestinationDiscoveryResult:
         selection = GNSelection(command.gn_identifier)
+        categories = ensure_valid_category_codes(
+            command.category_codes, allowed=DESTINATION_CATEGORY_CODES, kind="destination"
+        )
         boundary = await self.boundary_provider.get_boundary(selection)
-        found = await self.destination_provider.search(boundary=boundary, category_codes=command.category_codes)
+        found = await self.destination_provider.search(boundary=boundary, category_codes=categories)
 
         accepted: list[DestinationCandidate] = []
         seen: set[tuple[str, float, float]] = set()
@@ -110,14 +123,28 @@ class DiscoveryUseCases:
                 continue
             seen.add(key)
             accepted.append(replace(candidate, source_urls=valid_source_urls(candidate.source_urls)))
-        return DestinationDiscoveryResult(candidates=tuple(accepted), rejected_count=len(found) - len(accepted))
+
+        persisted = False
+        if command.persist and self.registry_gateway is not None:
+            for candidate in accepted:
+                await self.registry_gateway.register_destination(candidate, gn_identifier=selection.identifier)
+            persisted = True
+
+        return DestinationDiscoveryResult(
+            candidates=tuple(accepted),
+            rejected_count=len(found) - len(accepted),
+            persisted=persisted,
+        )
 
     async def discover_facilities(self, command: DiscoverFacilitiesCommand) -> tuple[NearbyFacility, ...]:
         radius = SearchRadius(command.radius_meters)
+        categories = ensure_valid_category_codes(
+            command.category_codes, allowed=FACILITY_CATEGORY_CODES, kind="facility"
+        )
         found = await self.facility_provider.search(
             center=command.center,
             radius=radius,
-            category_codes=command.category_codes,
+            category_codes=categories,
         )
 
         accepted: list[NearbyFacility] = []
@@ -135,10 +162,17 @@ class DiscoveryUseCases:
 
     async def discover_area(self, command: DiscoverAreaCommand) -> AreaDiscoveryResult:
         radius = SearchRadius(command.radius_meters)
+        dest_categories = ensure_valid_category_codes(
+            command.destination_category_codes, allowed=DESTINATION_CATEGORY_CODES, kind="destination"
+        )
+        fac_categories = ensure_valid_category_codes(
+            command.facility_category_codes, allowed=FACILITY_CATEGORY_CODES, kind="facility"
+        )
         destination_result = await self.discover_destinations(
             DiscoverDestinationsCommand(
                 gn_identifier=command.gn_identifier,
-                category_codes=command.destination_category_codes,
+                category_codes=dest_categories,
+                persist=False,
             )
         )
         candidates = destination_result.candidates[:MAX_AREA_DESTINATIONS]
@@ -148,16 +182,27 @@ class DiscoveryUseCases:
                 DiscoverFacilitiesCommand(
                     center=destination.coordinates,
                     radius_meters=radius.meters,
-                    category_codes=command.facility_category_codes,
+                    category_codes=fac_categories,
                 )
             )
             nearby.append(facilities)
+
+        persisted = False
+        if command.persist and self.registry_gateway is not None:
+            gn_id = GNSelection(command.gn_identifier).identifier
+            for destination, facilities in zip(candidates, nearby, strict=True):
+                dest_id = await self.registry_gateway.register_destination(destination, gn_identifier=gn_id)
+                for item in facilities:
+                    await self.registry_gateway.register_facility(destination_id=dest_id, nearby=item)
+            persisted = True
 
         truncated_count = len(destination_result.candidates) - len(candidates)
         return AreaDiscoveryResult(
             destinations=DestinationDiscoveryResult(
                 candidates=candidates,
                 rejected_count=destination_result.rejected_count + truncated_count,
+                persisted=persisted,
             ),
             nearby_by_destination=tuple(nearby),
+            persisted=persisted,
         )

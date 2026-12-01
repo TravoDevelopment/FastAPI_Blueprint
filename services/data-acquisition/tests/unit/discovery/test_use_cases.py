@@ -17,7 +17,7 @@ from app.modules.discovery.application.use_cases import (
     DiscoverFacilitiesCommand,
     DiscoveryUseCases,
 )
-from app.modules.discovery.domain.exceptions import InvalidSearchRadius
+from app.modules.discovery.domain.exceptions import InvalidCategoryCode, InvalidSearchRadius
 from app.modules.discovery.domain.value_objects import (
     Coordinates,
     DestinationCandidate,
@@ -31,14 +31,14 @@ from app.modules.discovery.domain.value_objects import (
 DESTINATION = DestinationCandidate(
     name="Cedar Trail",
     coordinates=Coordinates(6.9, 79.9),
-    category_codes=("TRAIL",),
+    category_codes=("HIKING_TREKKING",),
     description="A trail through the woods",
     source_urls=("https://example.org/trail",),
 )
 FACILITY = FacilityCandidate(
     name="Trail Parking",
     coordinates=Coordinates(6.901, 79.9),
-    category_codes=("PARKING",),
+    category_codes=("PARKING_FACILITIES",),
     details="Parking at the trailhead",
     source_urls=("https://example.org/parking",),
 )
@@ -78,12 +78,12 @@ async def test_destination_discovery_filters_and_deduplicates_candidates() -> No
     ]
     geography.contains.side_effect = lambda _boundary, coordinates: coordinates != outside.coordinates
 
-    result = await use_cases.discover_destinations(DiscoverDestinationsCommand("  GN-42  ", ("TRAIL",)))
+    result = await use_cases.discover_destinations(DiscoverDestinationsCommand("  GN-42  ", ("HIKING_TREKKING",)))
 
     assert result.candidates == (DESTINATION, same_name_elsewhere, different_name_here)
     assert result.rejected_count == 4
     boundary_provider.get_boundary.assert_awaited_once_with(GNSelection("GN-42"))
-    destination_provider.search.assert_awaited_once_with(boundary=boundary, category_codes=("TRAIL",))
+    destination_provider.search.assert_awaited_once_with(boundary=boundary, category_codes=("HIKING_TREKKING",))
     geography.contains.assert_any_call(boundary, outside.coordinates)
 
 
@@ -101,11 +101,13 @@ async def test_facility_discovery_independently_checks_the_inclusive_radius() ->
     }
     geography.distance_meters.side_effect = lambda _start, end: distances[end]
 
-    result = await use_cases.discover_facilities(DiscoverFacilitiesCommand(center=center, category_codes=("PARKING",)))
+    result = await use_cases.discover_facilities(
+        DiscoverFacilitiesCommand(center=center, category_codes=("PARKING_FACILITIES",))
+    )
 
     assert result == (NearbyFacility(FACILITY, 999), NearbyFacility(on_limit, 1_000))
     facility_provider.search.assert_awaited_once_with(
-        center=center, radius=SearchRadius(1_000), category_codes=("PARKING",)
+        center=center, radius=SearchRadius(1_000), category_codes=("PARKING_FACILITIES",)
     )
     geography.distance_meters.assert_any_call(center, too_far.coordinates)
 
@@ -131,14 +133,16 @@ async def test_area_discovery_keeps_facility_buckets_in_destination_order() -> N
     facility_provider.search.side_effect = [[], [FACILITY]]
     geography.distance_meters.return_value = 120
 
-    result = await use_cases.discover_area(DiscoverAreaCommand("GN-42", ("TRAIL",), ("PARKING",), radius_meters=250))
+    result = await use_cases.discover_area(
+        DiscoverAreaCommand("GN-42", ("HIKING_TREKKING",), ("PARKING_FACILITIES",), radius_meters=250)
+    )
 
     assert result.destinations == DestinationDiscoveryResult((DESTINATION, second), rejected_count=0)
     assert result.nearby_by_destination == ((), (NearbyFacility(FACILITY, 120),))
-    destination_provider.search.assert_awaited_once_with(boundary=boundary, category_codes=("TRAIL",))
+    destination_provider.search.assert_awaited_once_with(boundary=boundary, category_codes=("HIKING_TREKKING",))
     assert facility_provider.search.await_args_list == [
-        call(center=DESTINATION.coordinates, radius=SearchRadius(250), category_codes=("PARKING",)),
-        call(center=second.coordinates, radius=SearchRadius(250), category_codes=("PARKING",)),
+        call(center=DESTINATION.coordinates, radius=SearchRadius(250), category_codes=("PARKING_FACILITIES",)),
+        call(center=second.coordinates, radius=SearchRadius(250), category_codes=("PARKING_FACILITIES",)),
     ]
 
 
@@ -175,3 +179,63 @@ async def test_area_discovery_bounds_facility_fan_out_and_preserves_alignment() 
     assert facility_provider.search.await_args_list == [
         call(center=x.coordinates, radius=SearchRadius(1_000), category_codes=()) for x in retained
     ]
+
+
+async def test_discovery_rejects_unknown_category_codes() -> None:
+    """Category codes outside the fixed catalog are rejected before external provider calls."""
+    use_cases, boundary_provider, _, facility_provider, _ = _make_use_cases()
+
+    with pytest.raises(InvalidCategoryCode):
+        await use_cases.discover_destinations(DiscoverDestinationsCommand("GN-42", ("UNKNOWN_CAT",)))
+    with pytest.raises(InvalidCategoryCode):
+        await use_cases.discover_facilities(
+            DiscoverFacilitiesCommand(center=DESTINATION.coordinates, category_codes=("UNKNOWN_FAC",))
+        )
+
+    boundary_provider.get_boundary.assert_not_awaited()
+    facility_provider.search.assert_not_awaited()
+
+
+async def test_area_discovery_persists_idempotently_via_registry_gateway() -> None:
+    """Repeating area discovery with persist=True does not create duplicate destinations, facilities, or links."""
+    from uuid import uuid4
+
+    from app.modules.discovery.infrastructure.source_registry_gateway import SourceRegistryGateway
+    from app.modules.source_registry.public import CategoryType, SourceRegistryUseCases
+    from tests.unit.source_registry.fakes import FakeEventPublisher, FakeSourceRegistryRepository
+
+    repo = FakeSourceRegistryRepository()
+    dest_cat_id = uuid4()
+    fac_cat_id = uuid4()
+    repo.categories[dest_cat_id] = CategoryType.DESTINATION
+    repo.categories[fac_cat_id] = CategoryType.FACILITY
+    repo.category_codes["HIKING_TREKKING"] = (dest_cat_id, CategoryType.DESTINATION)
+    repo.category_codes["PARKING_FACILITIES"] = (fac_cat_id, CategoryType.FACILITY)
+
+    registry_use_cases = SourceRegistryUseCases(repository=repo, events=FakeEventPublisher())
+    gateway = SourceRegistryGateway(registry_use_cases)
+
+    _, boundary_provider, destination_provider, facility_provider, geography = _make_use_cases()
+    use_cases = DiscoveryUseCases(
+        boundary_provider, destination_provider, facility_provider, geography, registry_gateway=gateway
+    )
+    boundary = GNBoundary("GN-42", '{"type":"Polygon","coordinates":[]}')
+    boundary_provider.get_boundary.return_value = boundary
+    destination_provider.search.return_value = [DESTINATION]
+    geography.contains.return_value = True
+    facility_provider.search.return_value = [FACILITY]
+    geography.distance_meters.return_value = 120.0
+
+    first = await use_cases.discover_area(
+        DiscoverAreaCommand("GN-42", ("HIKING_TREKKING",), ("PARKING_FACILITIES",), persist=True)
+    )
+    second = await use_cases.discover_area(
+        DiscoverAreaCommand("GN-42", ("HIKING_TREKKING",), ("PARKING_FACILITIES",), persist=True)
+    )
+
+    assert first.persisted is True
+    assert second.persisted is True
+    assert len(repo.destinations) == 1
+    assert len(repo.facilities) == 1
+    assert len(repo.links) == 1
+    assert len(repo.source_references) == 2

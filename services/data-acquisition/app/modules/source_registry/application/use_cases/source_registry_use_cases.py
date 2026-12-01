@@ -20,8 +20,24 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from app.modules.source_registry.application.ports import EventPublisher, SourcePage, SourceRegistryRepository
-from app.modules.source_registry.domain.entities import AcquisitionSource
+from app.modules.source_registry.domain.entities import (
+    AcquisitionSource,
+    Destination,
+    DestinationFacility,
+    Facility,
+    SourceReference,
+)
+from app.modules.source_registry.domain.exceptions import (
+    DuplicateRegistryRecord,
+    InvalidCategoryAssignment,
+    InvalidFacilityLink,
+)
+from app.modules.source_registry.domain.policies import ensure_category_assignments
 from app.modules.source_registry.domain.value_objects import (
+    CategoryType,
+    Coordinates,
+    PlaceName,
+    ReferenceUrl,
     SourceDescription,
     SourceName,
     SourceUrlList,
@@ -61,6 +77,48 @@ class UpdateSourceCommand:
     description: object = field(default_factory=lambda: _SENTINEL)
     source_urls: list[str] | None = None
     updated_by: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterDestinationCommand:
+    """Input of `register_destination`."""
+
+    name: str
+    gn_identifier: str
+    latitude: float
+    longitude: float
+    category_ids: tuple[UUID, ...]
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterFacilityCommand:
+    """Input of `register_facility`."""
+
+    name: str
+    latitude: float
+    longitude: float
+    category_ids: tuple[UUID, ...]
+    details: dict[str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LinkFacilityCommand:
+    """Input of `link_facility`."""
+
+    destination_id: UUID
+    facility_id: UUID
+    distance_meters: float
+    distance_type: str = "haversine"
+
+
+@dataclass(frozen=True, slots=True)
+class AddSourceReferenceCommand:
+    """Input of `add_source_reference`."""
+
+    url: str
+    destination_id: UUID | None = None
+    facility_id: UUID | None = None
 
 
 # ── Use cases ──────────────────────────────────────────────────────────────────────────────────────
@@ -158,3 +216,129 @@ class SourceRegistryUseCases:
         await self.repository.update(source)  # 5. save
         self.events.publish_after_commit(source.pull_events())  # 6. events
         return source
+
+    async def register_destination(self, command: RegisterDestinationCommand) -> Destination:
+        name = PlaceName(command.name)
+        coordinates = Coordinates(command.latitude, command.longitude)
+        found_types = await self.repository.get_category_types(command.category_ids)
+        ensure_category_assignments(command.category_ids, found_types, expected=CategoryType.DESTINATION)
+        existing = await self.repository.find_destination(name=name, gn_identifier=command.gn_identifier)
+        destination = Destination.create(
+            name=name,
+            gn_identifier=command.gn_identifier,
+            coordinates=coordinates,
+            category_ids=command.category_ids,
+            description=command.description,
+            at=self.clock(),
+            taken=existing is not None,
+        )
+        await self.repository.add_destination(destination)
+        self.events.publish_after_commit(destination.pull_events())
+        return destination
+
+    async def register_facility(self, command: RegisterFacilityCommand) -> Facility:
+        name = PlaceName(command.name)
+        coordinates = Coordinates(command.latitude, command.longitude)
+        found_types = await self.repository.get_category_types(command.category_ids)
+        ensure_category_assignments(command.category_ids, found_types, expected=CategoryType.FACILITY)
+        existing = await self.repository.find_facility(name=name, coordinates=coordinates)
+        facility = Facility.create(
+            name=name,
+            coordinates=coordinates,
+            category_ids=command.category_ids,
+            details=command.details,
+            at=self.clock(),
+            taken=existing is not None,
+        )
+        await self.repository.add_facility(facility)
+        self.events.publish_after_commit(facility.pull_events())
+        return facility
+
+    async def link_facility(self, command: LinkFacilityCommand) -> DestinationFacility:
+        await self.repository.get_destination(command.destination_id)
+        await self.repository.get_facility(command.facility_id)
+        link = DestinationFacility.create(
+            destination_id=command.destination_id,
+            facility_id=command.facility_id,
+            distance_meters=command.distance_meters,
+            distance_type=command.distance_type,
+        )
+        await self.repository.add_destination_facility(link)
+        return link
+
+    async def add_source_reference(self, command: AddSourceReferenceCommand) -> SourceReference:
+        url = ReferenceUrl(command.url)
+        if command.destination_id is not None and command.facility_id is None:
+            await self.repository.get_destination(command.destination_id)
+        elif command.facility_id is not None and command.destination_id is None:
+            await self.repository.get_facility(command.facility_id)
+        source = SourceReference.create(
+            url=url,
+            destination_id=command.destination_id,
+            facility_id=command.facility_id,
+            at=self.clock(),
+        )
+        if await self.repository.source_reference_exists(
+            url=url,
+            destination_id=command.destination_id,
+            facility_id=command.facility_id,
+        ):
+            raise DuplicateRegistryRecord("Source reference already exists for this record")
+        await self.repository.add_source_reference(source)
+        return source
+
+    async def resolve_category_ids(self, codes: tuple[str, ...], *, expected: CategoryType) -> tuple[UUID, ...]:
+        normalized = tuple(dict.fromkeys(code.strip().upper() for code in codes if code.strip()))
+        if not normalized:
+            return ()
+        found = await self.repository.get_category_ids_by_codes(normalized, expected=expected)
+        missing = [code for code in normalized if code not in found]
+        if missing:
+            raise InvalidCategoryAssignment(f"Unknown or wrong-type category codes: {', '.join(missing)}")
+        return tuple(found[code] for code in normalized)
+
+    async def ensure_destination(self, command: RegisterDestinationCommand) -> Destination:
+        name = PlaceName(command.name)
+        existing = await self.repository.find_destination(name=name, gn_identifier=command.gn_identifier)
+        if existing is not None:
+            return existing
+        return await self.register_destination(command)
+
+    async def ensure_facility(self, command: RegisterFacilityCommand) -> Facility:
+        name = PlaceName(command.name)
+        coordinates = Coordinates(command.latitude, command.longitude)
+        existing = await self.repository.find_facility(name=name, coordinates=coordinates)
+        if existing is not None:
+            return existing
+        return await self.register_facility(command)
+
+    async def ensure_facility_link(self, command: LinkFacilityCommand) -> None:
+        try:
+            await self.link_facility(command)
+        except InvalidFacilityLink as exc:
+            if "already linked" not in str(exc).lower():
+                raise
+
+    async def ensure_source_reference(self, command: AddSourceReferenceCommand) -> SourceReference | None:
+        url = ReferenceUrl(command.url)
+        if await self.repository.source_reference_exists(
+            url=url,
+            destination_id=command.destination_id,
+            facility_id=command.facility_id,
+        ):
+            return None
+        return await self.add_source_reference(command)
+
+    async def approve_destination(self, destination_id: UUID) -> Destination:
+        destination = await self.repository.get_destination(destination_id)
+        destination.approve(at=self.clock())
+        await self.repository.update_destination(destination)
+        self.events.publish_after_commit(destination.pull_events())
+        return destination
+
+    async def approve_facility(self, facility_id: UUID) -> Facility:
+        facility = await self.repository.get_facility(facility_id)
+        facility.approve(at=self.clock())
+        await self.repository.update_facility(facility)
+        self.events.publish_after_commit(facility.pull_events())
+        return facility

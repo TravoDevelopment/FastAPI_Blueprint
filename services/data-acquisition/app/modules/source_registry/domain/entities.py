@@ -17,7 +17,10 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from app.modules.source_registry.domain.events import (
+    DestinationApproved,
     DomainEvent,
+    FacilityApproved,
+    RegistryEvent,
     SourceCreated,
     SourceDeleted,
     SourceDisabled,
@@ -25,16 +28,30 @@ from app.modules.source_registry.domain.events import (
     SourceUpdated,
 )
 from app.modules.source_registry.domain.policies import (
+    ensure_can_approve,
+    ensure_can_archive,
+    ensure_can_reject,
+    ensure_can_update,
+    ensure_destination_is_unique,
     ensure_details_changed,
+    ensure_exactly_one_source_owner,
+    ensure_facility_is_unique,
+    ensure_gn_identifier_present,
     ensure_source_disabled,
     ensure_source_enabled,
     ensure_source_name_is_free,
     ensure_source_not_enabled,
+    ensure_valid_distance,
 )
 from app.modules.source_registry.domain.value_objects import (
+    Coordinates,
+    PlaceName,
+    RecordStatus,
+    ReferenceUrl,
     SourceDescription,
     SourceName,
     SourceUrlList,
+    VerificationStatus,
 )
 
 
@@ -126,3 +143,179 @@ class AcquisitionSource:
         """Returns and clears the events recorded since the last call (the use case publishes them)."""
         events, self._events = self._events, []
         return events
+
+
+@dataclass(slots=True)
+class Destination:
+    id: UUID
+    name: PlaceName
+    gn_identifier: str
+    coordinates: Coordinates
+    category_ids: tuple[UUID, ...]
+    description: str
+    status: RecordStatus = RecordStatus.PENDING
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    _events: list[RegistryEvent] = field(default_factory=list, repr=False, compare=False)
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        name: PlaceName,
+        gn_identifier: str,
+        coordinates: Coordinates,
+        category_ids: tuple[UUID, ...],
+        description: str,
+        at: datetime,
+        taken: bool = False,
+    ) -> "Destination":
+        ensure_gn_identifier_present(gn_identifier)
+        ensure_destination_is_unique(name, taken=taken)
+        return cls(
+            id=uuid4(),
+            name=name,
+            gn_identifier=gn_identifier.strip(),
+            coordinates=coordinates,
+            category_ids=tuple(dict.fromkeys(category_ids)),
+            description=description,
+            created_at=at,
+            updated_at=at,
+        )
+
+    def update(self, *, name: PlaceName, coordinates: Coordinates, description: str, at: datetime) -> None:
+        ensure_can_update(self.status)
+        self.name, self.coordinates, self.description, self.updated_at = name, coordinates, description, at
+
+    def approve(self, *, at: datetime) -> None:
+        ensure_can_approve(self.status)
+        self.status, self.updated_at = RecordStatus.APPROVED, at
+        self._events.append(DestinationApproved(self.id, at))
+
+    def reject(self, *, at: datetime) -> None:
+        ensure_can_reject(self.status)
+        self.status, self.updated_at = RecordStatus.REJECTED, at
+
+    def archive(self, *, at: datetime) -> None:
+        ensure_can_archive(self.status)
+        self.status, self.updated_at = RecordStatus.ARCHIVED, at
+
+    def pull_events(self) -> list[RegistryEvent]:
+        events, self._events = self._events, []
+        return events
+
+
+@dataclass(slots=True)
+class Facility:
+    id: UUID
+    name: PlaceName
+    coordinates: Coordinates
+    category_ids: tuple[UUID, ...]
+    details: dict[str, str]
+    status: RecordStatus = RecordStatus.PENDING
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    _events: list[RegistryEvent] = field(default_factory=list, repr=False, compare=False)
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        name: PlaceName,
+        coordinates: Coordinates,
+        category_ids: tuple[UUID, ...],
+        details: dict[str, str] | None,
+        at: datetime,
+        taken: bool = False,
+    ) -> "Facility":
+        ensure_facility_is_unique(name, taken=taken)
+        return cls(
+            id=uuid4(),
+            name=name,
+            coordinates=coordinates,
+            category_ids=tuple(dict.fromkeys(category_ids)),
+            details=dict(details or {}),
+            created_at=at,
+            updated_at=at,
+        )
+
+    def update(self, *, name: PlaceName, coordinates: Coordinates, details: dict[str, str], at: datetime) -> None:
+        ensure_can_update(self.status)
+        self.name, self.coordinates, self.details, self.updated_at = name, coordinates, dict(details), at
+
+    def approve(self, *, at: datetime) -> None:
+        ensure_can_approve(self.status)
+        self.status, self.updated_at = RecordStatus.APPROVED, at
+        self._events.append(FacilityApproved(self.id, at))
+
+    def reject(self, *, at: datetime) -> None:
+        ensure_can_reject(self.status)
+        self.status, self.updated_at = RecordStatus.REJECTED, at
+
+    def pull_events(self) -> list[RegistryEvent]:
+        events, self._events = self._events, []
+        return events
+
+
+@dataclass(slots=True)
+class DestinationFacility:
+    destination_id: UUID
+    facility_id: UUID
+    distance_meters: float
+    distance_type: str
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        destination_id: UUID,
+        facility_id: UUID,
+        distance_meters: float,
+        distance_type: str = "haversine",
+    ) -> "DestinationFacility":
+        ensure_valid_distance(distance_meters)
+        return cls(
+            destination_id=destination_id,
+            facility_id=facility_id,
+            distance_meters=distance_meters,
+            distance_type=distance_type.strip() or "haversine",
+        )
+
+    def update_distance(self, distance_meters: float) -> None:
+        ensure_valid_distance(distance_meters)
+        self.distance_meters = distance_meters
+
+
+@dataclass(slots=True)
+class SourceReference:
+    id: UUID
+    url: ReferenceUrl
+    destination_id: UUID | None
+    facility_id: UUID | None
+    collected_at: datetime
+    verification_status: VerificationStatus = VerificationStatus.PENDING
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        url: ReferenceUrl,
+        destination_id: UUID | None = None,
+        facility_id: UUID | None = None,
+        at: datetime,
+    ) -> "SourceReference":
+        ensure_exactly_one_source_owner(destination_id=destination_id, facility_id=facility_id)
+        return cls(
+            id=uuid4(),
+            url=url,
+            destination_id=destination_id,
+            facility_id=facility_id,
+            collected_at=at,
+            created_at=at,
+            updated_at=at,
+        )
+
+    def mark_verified(self) -> None:
+        self.verification_status = VerificationStatus.VERIFIED

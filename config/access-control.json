@@ -91,6 +91,20 @@
           "discoverArea"
         ]
       }
+    },
+    "dataAcquisitionPlaceRegistry": {
+      "name": "Data Acquisition: place registry",
+      "description": "Register and approve destinations, facilities, links, and source references.",
+      "endpoints": {
+        "data-acquisition": [
+          "registerDestination",
+          "registerFacility",
+          "linkDestinationFacility",
+          "addSourceReference",
+          "approveDestination",
+          "approveFacility"
+        ]
+      }
     }
   },
   "roles": {
@@ -108,7 +122,8 @@
       "auditRead",
       "monitoringItems",
       "dataAcquisitionSourceRegistry",
-      "dataAcquisitionDiscovery"
+      "dataAcquisitionDiscovery",
+      "dataAcquisitionPlaceRegistry"
     ]
   }
 }

@@ -15,6 +15,12 @@ class InvalidGNIdentifier(UnprocessableError):
     code = "invalid_gn_identifier"
 
 
+class InvalidCategoryCode(UnprocessableError):
+    """One or more category codes are not in the supported catalog."""
+
+    code = "invalid_category_code"
+
+
 class CandidateOutsideBoundary(ConflictError):
     """Candidate coordinates fall outside the requested GN boundary."""
 

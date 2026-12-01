@@ -57,13 +57,17 @@ class SurveyGNBoundaryProvider(GNBoundaryProvider):
         where = f"GND_NO = '{escaped}' OR GND_C = '{escaped}' OR New_GND_Code = '{escaped}' OR GND_N = '{escaped}'"
         params = {
             "where": where,
-            "outFields": "GND_N,GND_NO,GND_C,New_GND_Code",
+            "outFields": "GND_N,GND_NO,GND_C,New_GND_Code,DSD_N,DISTRICT_N",
             "outSR": "4326",
             "f": "geojson",
         }
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            ) as client:
                 response = await client.get(f"{self.boundary_url}/query", params=params)
                 response.raise_for_status()
                 payload = response.json()
@@ -79,5 +83,20 @@ class SurveyGNBoundaryProvider(GNBoundaryProvider):
         if not features:
             raise GNBoundaryNotFound(f"GN boundary {selection.identifier!r} was not found")
 
-        geometry = _extract_geojson_geometry([f for f in features if isinstance(f, dict)])
-        return GNBoundary(identifier=selection.identifier, geojson_geometry=json.dumps(geometry))
+        dict_features = [f for f in features if isinstance(f, dict)]
+        geometry = _extract_geojson_geometry(dict_features)
+        props = dict_features[0].get("properties") if dict_features else None
+        name_parts = (
+            [
+                str(props[k]).strip()
+                for k in ("GND_N", "DSD_N", "DISTRICT_N")
+                if isinstance(props, dict) and props.get(k)
+            ]
+            if isinstance(props, dict)
+            else []
+        )
+        return GNBoundary(
+            identifier=selection.identifier,
+            geojson_geometry=json.dumps(geometry),
+            display_name=", ".join(name_parts),
+        )

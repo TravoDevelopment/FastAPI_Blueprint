@@ -95,3 +95,60 @@ class SourceNotFound(NotFoundError):
 
     def __init__(self) -> None:
         super().__init__("Item not found")
+
+
+class InvalidPlaceName(UnprocessableError):
+    """The place name is not 2-160 characters after normalization."""
+
+    code = "invalid_place_name"
+
+
+class InvalidCoordinates(UnprocessableError):
+    """Latitude or longitude is outside valid WGS84 bounds or non-finite."""
+
+    code = "invalid_coordinates"
+
+
+class InvalidCategoryAssignment(UnprocessableError):
+    """One or more category IDs are unknown, inactive, or have the wrong type."""
+
+    code = "invalid_category_assignment"
+
+
+class InvalidRecordState(ConflictError):
+    """The action is not allowed in the current record status."""
+
+    code = "invalid_record_state"
+
+
+class InvalidFacilityLink(UnprocessableError):
+    """The destination-facility link has an invalid distance or duplicate link."""
+
+    code = "invalid_facility_link"
+
+
+class InvalidGnIdentifier(UnprocessableError):
+    """The GN division identifier is blank."""
+
+    code = "invalid_gn_identifier"
+
+
+class InvalidSourceOwner(UnprocessableError):
+    """A source reference must belong to exactly one destination or facility."""
+
+    code = "invalid_source_owner"
+
+
+class RegistryRecordNotFound(NotFoundError):
+    """No destination or facility with this id (raised by the repository)."""
+
+    code = "registry_record_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Registry record not found")
+
+
+class DuplicateRegistryRecord(ConflictError):
+    """A destination, facility, or source reference with the same identity already exists."""
+
+    code = "duplicate_registry_record"

@@ -7,10 +7,14 @@ from app.modules.discovery.infrastructure.groq_search_provider import (
     GroqFacilitySearchProvider,
 )
 from app.modules.discovery.infrastructure.shapely_geographic_validator import ShapelyGeographicValidator
+from app.modules.discovery.infrastructure.source_registry_gateway import SourceRegistryGateway
 from app.modules.discovery.infrastructure.survey_gn_boundary_provider import SurveyGNBoundaryProvider
+from app.modules.source_registry.public import SourceRegistryUseCases
 
 
 class DiscoveryContainer(containers.DeclarativeContainer):
+    source_registry_use_cases = providers.Dependency(instance_of=SourceRegistryUseCases)
+
     boundary_provider = providers.Factory(
         SurveyGNBoundaryProvider,
         boundary_url=config.GN_BOUNDARY_URL,
@@ -22,6 +26,8 @@ class DiscoveryContainer(containers.DeclarativeContainer):
         base_url=config.GROQ_BASE_URL,
         model=config.GROQ_MODEL,
         timeout_seconds=config.GROQ_TIMEOUT_SECONDS,
+        tavily_api_key=config.TAVILY_API_KEY,
+        web_search_timeout_seconds=config.WEB_SEARCH_TIMEOUT_SECONDS,
     )
     facility_provider = providers.Factory(
         GroqFacilitySearchProvider,
@@ -29,8 +35,11 @@ class DiscoveryContainer(containers.DeclarativeContainer):
         base_url=config.GROQ_BASE_URL,
         model=config.GROQ_MODEL,
         timeout_seconds=config.GROQ_TIMEOUT_SECONDS,
+        tavily_api_key=config.TAVILY_API_KEY,
+        web_search_timeout_seconds=config.WEB_SEARCH_TIMEOUT_SECONDS,
     )
     geography = providers.Factory(ShapelyGeographicValidator)
+    registry_gateway = providers.Factory(SourceRegistryGateway, source_registry=source_registry_use_cases)
 
     # Used by router.py as Provide["discovery.use_cases"]
     use_cases = providers.Factory(
@@ -39,4 +48,5 @@ class DiscoveryContainer(containers.DeclarativeContainer):
         destination_provider=destination_provider,
         facility_provider=facility_provider,
         geography=geography,
+        registry_gateway=registry_gateway,
     )

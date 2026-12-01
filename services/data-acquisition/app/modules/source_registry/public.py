@@ -7,15 +7,35 @@ call `/v1/sources` over HTTP.
 """
 
 from app.modules.source_registry.application.use_cases import (
+    AddSourceReferenceCommand,
+    LinkFacilityCommand,
+    RegisterDestinationCommand,
+    RegisterFacilityCommand,
     RegisterSourceCommand,
     SourceRegistryUseCases,
     UpdateSourceCommand,
 )
-from app.modules.source_registry.domain.entities import AcquisitionSource
+from app.modules.source_registry.domain.entities import (
+    AcquisitionSource,
+    Destination,
+    DestinationFacility,
+    Facility,
+    SourceReference,
+)
+from app.modules.source_registry.domain.value_objects import CategoryType
 
 __all__ = [
-    "RegisterSourceCommand",
-    "UpdateSourceCommand",
     "AcquisitionSource",
+    "AddSourceReferenceCommand",
+    "CategoryType",
+    "Destination",
+    "DestinationFacility",
+    "Facility",
+    "LinkFacilityCommand",
+    "RegisterDestinationCommand",
+    "RegisterFacilityCommand",
+    "RegisterSourceCommand",
+    "SourceReference",
     "SourceRegistryUseCases",
+    "UpdateSourceCommand",
 ]

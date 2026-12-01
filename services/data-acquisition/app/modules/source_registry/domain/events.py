@@ -45,3 +45,23 @@ class SourceDisabled(DomainEvent):
 @dataclass(frozen=True, slots=True)
 class SourceDeleted(DomainEvent):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class RegistryEvent:
+    record_id: UUID
+    occurred_at: datetime
+
+    @property
+    def name(self) -> str:
+        return type(self).__name__
+
+
+@dataclass(frozen=True, slots=True)
+class DestinationApproved(RegistryEvent):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class FacilityApproved(RegistryEvent):
+    pass

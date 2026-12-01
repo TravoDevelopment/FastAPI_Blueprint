@@ -8,15 +8,32 @@ updated_by) are stored as plain columns — no FK to identity service.
 After changing this class: `uv run alembic revision --autogenerate -m "..."`, review it, `uv run task upgrade`.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from platform_kit.persistence import AuditColumnsMixin
-from sqlalchemy import Boolean, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.config import config
 from app.db import Base
+
+SCHEMA = config.DB_SCHEMA
 
 
 class AcquisitionSourceModel(AuditColumnsMixin, Base):
@@ -35,3 +52,129 @@ class AcquisitionSourceModel(AuditColumnsMixin, Base):
     # Audit actors (identity-service UUIDs; no FK across services)
     created_by: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     updated_by: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+
+
+class DestinationModel(AuditColumnsMixin, Base):
+    __tablename__ = "destinations"
+    __table_args__ = (UniqueConstraint("name_key", "gn_identifier", name="uq_destinations_name_gn"),)
+
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    name_key: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    gn_identifier: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+
+
+class FacilityModel(AuditColumnsMixin, Base):
+    __tablename__ = "facilities"
+    __table_args__ = (UniqueConstraint("name_key", "latitude", "longitude", name="uq_facilities_name_coords"),)
+
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    name_key: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    details: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+
+
+class CategoryModel(AuditColumnsMixin, Base):
+    __tablename__ = "categories"
+
+    code: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+destination_categories = Table(
+    "destination_categories",
+    Base.metadata,
+    Column(
+        "destination_id",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.destinations.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "category_id",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.categories.id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+)
+
+facility_categories = Table(
+    "facility_categories",
+    Base.metadata,
+    Column(
+        "facility_id",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.facilities.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "category_id",
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.categories.id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+)
+
+
+class DestinationFacilityModel(Base):
+    __tablename__ = "destination_facilities"
+
+    destination_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.destinations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    facility_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.facilities.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    distance_meters: Mapped[float] = mapped_column(Float, nullable=False)
+    distance_type: Mapped[str] = mapped_column(String(32), nullable=False, default="haversine")
+
+
+class SourceReferenceModel(AuditColumnsMixin, Base):
+    __tablename__ = "source_references"
+    __table_args__ = (
+        CheckConstraint(
+            "(destination_id IS NOT NULL) <> (facility_id IS NOT NULL)",
+            name="ck_source_references_single_owner",
+        ),
+        Index(
+            "uq_source_references_dest_url",
+            "destination_id",
+            "url",
+            unique=True,
+            postgresql_where=text("destination_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_source_references_fac_url",
+            "facility_id",
+            "url",
+            unique=True,
+            postgresql_where=text("facility_id IS NOT NULL"),
+        ),
+    )
+
+    url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    destination_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.destinations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    facility_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.facilities.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    verification_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")

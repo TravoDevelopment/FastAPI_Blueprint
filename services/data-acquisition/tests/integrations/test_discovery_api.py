@@ -32,12 +32,12 @@ from app.modules.discovery.infrastructure.groq_search_provider import (
 from app.modules.discovery.infrastructure.survey_gn_boundary_provider import SurveyGNBoundaryProvider
 
 BASE = "/v1/discovery"
-DESTINATION_BODY = {"gnIdentifier": "GN-42", "categoryCodes": ["TRAIL"]}
-FACILITY_BODY = {"latitude": 6.9, "longitude": 79.9, "radiusMeters": 600, "categoryCodes": ["PARKING"]}
+DESTINATION_BODY = {"gnIdentifier": "GN-42", "categoryCodes": ["HIKING_TREKKING"]}
+FACILITY_BODY = {"latitude": 6.9, "longitude": 79.9, "radiusMeters": 600, "categoryCodes": ["PARKING_FACILITIES"]}
 AREA_BODY = {
     "gnIdentifier": "GN-42",
-    "destinationCategoryCodes": ["TRAIL"],
-    "facilityCategoryCodes": ["PARKING"],
+    "destinationCategoryCodes": ["HIKING_TREKKING"],
+    "facilityCategoryCodes": ["PARKING_FACILITIES"],
     "radiusMeters": 600,
 }
 REQUESTS = [("destinations", DESTINATION_BODY), ("facilities", FACILITY_BODY), ("area", AREA_BODY)]
@@ -118,7 +118,9 @@ async def test_admin_can_preview_destinations(discovery_client: ClientFactory, d
 
     assert response.status_code == 200, response.text
     assert response.json() == DESTINATION_RESPONSE
-    discovery_mocks.discover_destinations.assert_awaited_once_with(DiscoverDestinationsCommand("GN-42", ("TRAIL",)))
+    discovery_mocks.discover_destinations.assert_awaited_once_with(
+        DiscoverDestinationsCommand("GN-42", ("HIKING_TREKKING",))
+    )
 
 
 async def test_admin_can_preview_facilities(discovery_client: ClientFactory, discovery_mocks: MagicMock) -> None:
@@ -129,7 +131,7 @@ async def test_admin_can_preview_facilities(discovery_client: ClientFactory, dis
     assert response.status_code == 200, response.text
     assert response.json() == {"facilities": [NEARBY_JSON], "persisted": False}
     discovery_mocks.discover_facilities.assert_awaited_once_with(
-        DiscoverFacilitiesCommand(Coordinates(6.9, 79.9), 600, ("PARKING",))
+        DiscoverFacilitiesCommand(Coordinates(6.9, 79.9), 600, ("PARKING_FACILITIES",))
     )
 
 
@@ -145,7 +147,9 @@ async def test_admin_can_preview_an_area(discovery_client: ClientFactory, discov
         "rejectedCount": 1,
         "persisted": False,
     }
-    discovery_mocks.discover_area.assert_awaited_once_with(DiscoverAreaCommand("GN-42", ("TRAIL",), ("PARKING",), 600))
+    discovery_mocks.discover_area.assert_awaited_once_with(
+        DiscoverAreaCommand("GN-42", ("HIKING_TREKKING",), ("PARKING_FACILITIES",), 600)
+    )
 
 
 @pytest.mark.parametrize(("path", "body"), REQUESTS)

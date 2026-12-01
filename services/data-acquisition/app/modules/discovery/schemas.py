@@ -17,6 +17,7 @@ from app.modules.discovery.domain.value_objects import (
 class DestinationDiscoveryRequest(CamelModel):
     gn_identifier: str = Field(min_length=1, description="Identifier of the GN division to search.")
     category_codes: list[str] = Field(default_factory=list, description="Destination category filters.")
+    persist: bool = Field(default=False, description="When true, register discovered candidates in Source Registry.")
 
 
 class FacilityDiscoveryRequest(CamelModel):
@@ -31,6 +32,7 @@ class AreaDiscoveryRequest(CamelModel):
     destination_category_codes: list[str] = Field(default_factory=list, description="Destination category filters.")
     facility_category_codes: list[str] = Field(default_factory=list, description="Facility category filters.")
     radius_meters: int = Field(default=1000, ge=1, le=50000, description="Facility search radius per destination.")
+    persist: bool = Field(default=False, description="When true, register discovered destinations and facilities.")
 
 
 class CoordinatesResponse(CamelModel):
@@ -64,13 +66,14 @@ class DestinationCandidateResponse(CamelModel):
 class DestinationDiscoveryResponse(CamelModel):
     candidates: list[DestinationCandidateResponse]
     rejected_count: int
-    persisted: Literal[False] = False
+    persisted: bool = False
 
     @classmethod
     def from_result(cls, result: DestinationDiscoveryResult) -> "DestinationDiscoveryResponse":
         return cls(
             candidates=[DestinationCandidateResponse.from_candidate(candidate) for candidate in result.candidates],
             rejected_count=result.rejected_count,
+            persisted=result.persisted,
         )
 
 
@@ -114,7 +117,7 @@ class AreaDiscoveryResponse(CamelModel):
     destinations: list[DestinationCandidateResponse]
     nearby_by_destination: list[list[NearbyFacilityResponse]]
     rejected_count: int
-    persisted: Literal[False] = False
+    persisted: bool = False
 
     @classmethod
     def from_result(cls, result: AreaDiscoveryResult) -> "AreaDiscoveryResponse":
@@ -125,4 +128,5 @@ class AreaDiscoveryResponse(CamelModel):
                 for group in result.nearby_by_destination
             ],
             rejected_count=result.destinations.rejected_count,
+            persisted=result.persisted,
         )

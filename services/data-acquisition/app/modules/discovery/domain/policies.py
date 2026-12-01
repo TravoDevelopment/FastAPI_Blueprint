@@ -12,6 +12,7 @@ from app.modules.discovery.domain.exceptions import (
     CandidateOutsideBoundary,
     FacilityOutsideRadius,
     InsufficientSourceEvidence,
+    InvalidCategoryCode,
     InvalidSearchRadius,
 )
 from app.modules.discovery.domain.value_objects import SearchRadius
@@ -70,3 +71,12 @@ def ensure_within_boundary(*, inside: bool) -> None:
     """Destination candidates must fall within the requested GN boundary."""
     if not inside:
         raise CandidateOutsideBoundary("Candidate coordinates are outside the GN boundary")
+
+
+def ensure_valid_category_codes(codes: tuple[str, ...], *, allowed: frozenset[str], kind: str) -> tuple[str, ...]:
+    """Ensure every requested category code belongs to the fixed catalog."""
+    normalized = tuple(dict.fromkeys(code.strip().upper() for code in codes if code.strip()))
+    invalid = [code for code in normalized if code not in allowed]
+    if invalid:
+        raise InvalidCategoryCode(f"Unsupported {kind} category codes: {', '.join(invalid)}")
+    return normalized

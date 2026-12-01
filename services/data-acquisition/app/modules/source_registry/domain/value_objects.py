@@ -19,10 +19,14 @@ import re
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
+from enum import StrEnum
+from math import isfinite
 from urllib.parse import urlparse
 
 from app.modules.source_registry.domain.exceptions import (
     EmptySourceUrls,
+    InvalidCoordinates,
+    InvalidPlaceName,
     InvalidSourceDescription,
     InvalidSourceName,
     InvalidSourceUrl,
@@ -131,3 +135,63 @@ class SourceUrlList:
 
     def __len__(self) -> int:
         return len(self.urls)
+
+
+class RecordStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    ARCHIVED = "archived"
+
+
+class CategoryType(StrEnum):
+    DESTINATION = "destination"
+    FACILITY = "facility"
+
+
+class VerificationStatus(StrEnum):
+    PENDING = "pending"
+    VERIFIED = "verified"
+
+
+@dataclass(frozen=True, slots=True)
+class PlaceName:
+    value: str
+
+    def __post_init__(self) -> None:
+        cleaned = " ".join(self.value.split())
+        if not 2 <= len(cleaned) <= 160:
+            raise InvalidPlaceName("Name must contain 2-160 characters")
+        object.__setattr__(self, "value", cleaned)
+
+
+@dataclass(frozen=True, slots=True)
+class Coordinates:
+    latitude: float
+    longitude: float
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.latitude) or not -90 <= self.latitude <= 90:
+            raise InvalidCoordinates("Latitude must be between -90 and 90")
+        if not isfinite(self.longitude) or not -180 <= self.longitude <= 180:
+            raise InvalidCoordinates("Longitude must be between -180 and 180")
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceUrl:
+    """Supporting HTTP(S) URL for a destination or facility source reference."""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        cleaned = self.value.strip()
+        try:
+            parsed = urlparse(cleaned)
+            _ = parsed.port
+        except ValueError as exc:
+            raise InvalidSourceUrl("URL has an invalid host or port") from exc
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise InvalidSourceUrl("A valid http(s) source URL is required")
+        if len(cleaned.encode()) > URL_MAX_BYTES:
+            raise InvalidSourceUrl(f"URL exceeds {URL_MAX_BYTES} bytes: {cleaned!r}")
+        object.__setattr__(self, "value", cleaned)

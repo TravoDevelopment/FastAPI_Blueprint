@@ -22,4 +22,4 @@ class Container(containers.DeclarativeContainer):
     uow = providers.Factory(UnitOfWork, db=db)
 
     source_registry = providers.Container(SourceRegistryContainer, db=db, uow=uow)
-    discovery = providers.Container(DiscoveryContainer)
+    discovery = providers.Container(DiscoveryContainer, source_registry_use_cases=source_registry.use_cases)

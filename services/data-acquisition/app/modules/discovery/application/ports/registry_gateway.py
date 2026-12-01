@@ -6,7 +6,7 @@ from app.modules.discovery.domain.value_objects import DestinationCandidate, Nea
 
 class RegistryGateway(ABC):
     @abstractmethod
-    async def register_destination(self, candidate: DestinationCandidate) -> UUID:
+    async def register_destination(self, candidate: DestinationCandidate, *, gn_identifier: str) -> UUID:
         """Register the destination and its sources as unverified in Source Registry."""
 
     @abstractmethod

@@ -12,8 +12,20 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from uuid import UUID
 
-from app.modules.source_registry.domain.entities import AcquisitionSource
-from app.modules.source_registry.domain.value_objects import SourceName
+from app.modules.source_registry.domain.entities import (
+    AcquisitionSource,
+    Destination,
+    DestinationFacility,
+    Facility,
+    SourceReference,
+)
+from app.modules.source_registry.domain.value_objects import (
+    CategoryType,
+    Coordinates,
+    PlaceName,
+    ReferenceUrl,
+    SourceName,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,3 +63,61 @@ class SourceRegistryRepository(ABC):
     @abstractmethod
     async def name_exists(self, name: SourceName, *, except_id: UUID | None = None) -> bool:
         """True if another source (not `except_id`) already uses this name (the fact the policy needs)."""
+
+    @abstractmethod
+    async def add_destination(self, destination: Destination) -> None:
+        """Stores a new destination and its category links."""
+
+    @abstractmethod
+    async def get_destination(self, destination_id: UUID) -> Destination:
+        """Loads one destination; raises `RegistryRecordNotFound` if missing."""
+
+    @abstractmethod
+    async def update_destination(self, destination: Destination) -> None:
+        """Saves changes to an existing destination."""
+
+    @abstractmethod
+    async def add_facility(self, facility: Facility) -> None:
+        """Stores a new facility and its category links."""
+
+    @abstractmethod
+    async def get_facility(self, facility_id: UUID) -> Facility:
+        """Loads one facility; raises `RegistryRecordNotFound` if missing."""
+
+    @abstractmethod
+    async def update_facility(self, facility: Facility) -> None:
+        """Saves changes to an existing facility."""
+
+    @abstractmethod
+    async def get_category_types(self, category_ids: tuple[UUID, ...]) -> dict[UUID, CategoryType]:
+        """Returns active category types keyed by category ID."""
+
+    @abstractmethod
+    async def add_destination_facility(self, link: DestinationFacility) -> None:
+        """Links a destination and facility; raises `InvalidFacilityLink` if already linked."""
+
+    @abstractmethod
+    async def add_source_reference(self, source: SourceReference) -> None:
+        """Stores a supporting source reference for a destination or facility."""
+
+    @abstractmethod
+    async def find_destination(self, *, name: PlaceName, gn_identifier: str) -> Destination | None:
+        """Returns an existing destination matching normalized name + GN identifier, or None."""
+
+    @abstractmethod
+    async def find_facility(self, *, name: PlaceName, coordinates: Coordinates) -> Facility | None:
+        """Returns an existing facility matching normalized name + coordinates, or None."""
+
+    @abstractmethod
+    async def get_category_ids_by_codes(self, codes: tuple[str, ...], *, expected: CategoryType) -> dict[str, UUID]:
+        """Returns active category IDs keyed by uppercase code for the expected category type."""
+
+    @abstractmethod
+    async def source_reference_exists(
+        self,
+        *,
+        url: ReferenceUrl,
+        destination_id: UUID | None,
+        facility_id: UUID | None,
+    ) -> bool:
+        """True if the same URL is already recorded for this destination or facility."""

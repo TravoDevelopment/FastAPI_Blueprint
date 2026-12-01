@@ -24,6 +24,8 @@ class Settings(ServiceSettings):
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
     GROQ_MODEL: str = "openai/gpt-oss-120b"
     GROQ_TIMEOUT_SECONDS: float = 30.0
+    TAVILY_API_KEY: SecretStr | None = None
+    WEB_SEARCH_TIMEOUT_SECONDS: float = 15.0
     GN_BOUNDARY_URL: str | None = None
     GN_BOUNDARY_TIMEOUT_SECONDS: float = 15.0
 
