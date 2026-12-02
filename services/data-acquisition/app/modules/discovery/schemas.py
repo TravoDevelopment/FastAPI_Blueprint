@@ -10,6 +10,7 @@ from app.modules.discovery.domain.value_objects import (
     Coordinates,
     DestinationCandidate,
     FacilityCandidate,
+    GNSuggestion,
     NearbyFacility,
 )
 
@@ -130,3 +131,23 @@ class AreaDiscoveryResponse(CamelModel):
             rejected_count=result.destinations.rejected_count,
             persisted=result.persisted,
         )
+
+
+class GNSuggestionResponse(CamelModel):
+    gn_identifier: str
+    name: str
+    dsd: str
+    district: str
+
+    @classmethod
+    def from_suggestion(cls, suggestion: GNSuggestion) -> "GNSuggestionResponse":
+        return cls(
+            gn_identifier=suggestion.gn_identifier,
+            name=suggestion.name,
+            dsd=suggestion.dsd,
+            district=suggestion.district,
+        )
+
+
+class GNSuggestionListResponse(CamelModel):
+    results: list[GNSuggestionResponse]

@@ -1,41 +1,44 @@
 import { useState } from "react";
-import { Search as SearchIcon, Check, X } from "lucide-react";
-import { Search } from "../../components/Search";
-import { EmptyState } from "../../components/Empty";
-import { Button } from "../../components/common/Button";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  Check,
+  Compass,
+  Database,
+  ExternalLink,
+  MapPin,
+  Search as SearchIcon,
+} from "lucide-react";
+import { toast } from "sonner";
 
-const seedPlaces = [
-  {
-    id: "PL-001",
-    name: "Pidurangala Rock",
-    division: "Sigiriya",
-    category: "Hiking, Viewpoint",
-    status: "Pending",
-    location: "7.9672, 80.7603",
-  },
-  {
-    id: "PL-002",
-    name: "Minneriya National Park",
-    division: "Habarana",
-    category: "Wildlife, Nature",
-    status: "Approved",
-    location: "8.0385, 80.8833",
-  },
-  {
-    id: "PL-003",
-    name: "Dambulla Cave Temple",
-    division: "Dambulla",
-    category: "Culture, Heritage",
-    status: "Pending",
-    location: "7.8567, 80.6492",
-  },
-];
+import { EmptyState } from "../../components/Empty";
+import { Search } from "../../components/Search";
+import { Button } from "../../components/common/Button";
+import { Input } from "../../components/common/Input";
+import { Pagination } from "../../components/common/Pagination";
+import {
+  useApproveDestination,
+  useDiscoverDestinations,
+  useRegisterDestination,
+} from "../../hooks/mutations/travel";
+import {
+  useCategories,
+  useDestinations,
+  useGnSuggestions,
+} from "../../hooks/queries/travel";
+import { useDebounce } from "../../hooks/shared/useDebounce";
+import { problemMessage } from "../../lib/problem";
+import type {
+  DestinationCandidate,
+  RecordStatus,
+} from "../../models/travel";
+
+const PAGE_SIZE = 10;
 
 function StatusBadge({ value }: { value: string }) {
   const styles: Record<string, string> = {
-    Approved: "bg-green-100 text-green-700",
-    Pending: "bg-orange-100 text-orange-700",
-    Rejected: "bg-red-100 text-red-700",
+    approved: "bg-green-100 text-green-700",
+    pending: "bg-orange-100 text-orange-700",
+    rejected: "bg-red-100 text-red-700",
   };
   return (
     <span
@@ -47,70 +50,356 @@ function StatusBadge({ value }: { value: string }) {
 }
 
 export function Places() {
-  const [items, setItems] = useState(seedPlaces);
-  const [q, setQ] = useState("");
-  const [division, setDivision] = useState("All divisions");
+  const navigate = useNavigate();
 
-  const filtered = items.filter(
-    (x) =>
-      (x.name.toLowerCase().includes(q.toLowerCase()) ||
-        x.category.toLowerCase().includes(q.toLowerCase())) &&
-      (division === "All divisions" || x.division === division),
-  );
+  // --- Discovery form state ---
+  const [gnIdentifier, setGnIdentifier] = useState("");
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const debouncedGn = useDebounce(gnIdentifier, 250);
+  const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
+  const [discoveredGn, setDiscoveredGn] = useState("");
+  const [candidates, setCandidates] = useState<DestinationCandidate[]>([]);
+  const [rejectedCount, setRejectedCount] = useState(0);
+  const [savedNames, setSavedNames] = useState<Record<string, boolean>>({});
 
-  const update = (id: string, status: string) => {
-    setItems(items.map((x) => (x.id === id ? { ...x, status } : x)));
+  // --- Saved list filter & pagination state ---
+  const [searchText, setSearchText] = useState("");
+  const debouncedSearch = useDebounce(searchText, 300);
+  const [statusFilter, setStatusFilter] = useState<RecordStatus | "">("");
+  const [page, setPage] = useState(1);
+
+  const categoriesQuery = useCategories("destination");
+  const gnSuggestionsQuery = useGnSuggestions(debouncedGn);
+  const destinationsQuery = useDestinations({
+    page,
+    pageSize: PAGE_SIZE,
+    name: debouncedSearch,
+    status: statusFilter,
+  });
+
+  const discoverMutation = useDiscoverDestinations();
+  const registerMutation = useRegisterDestination();
+  const approveMutation = useApproveDestination();
+
+  const categories = categoriesQuery.data ?? [];
+  const categoryById = new Map(categories.map((c) => [c.id, c.name]));
+  const categoryIdByCode = new Map(categories.map((c) => [c.code, c.id]));
+
+  const toggleCategory = (code: string) => {
+    setSelectedCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code],
+    );
   };
+
+  const handleDiscover = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gnIdentifier.trim()) {
+      toast.error("Please enter a GN area name or code.");
+      return;
+    }
+    try {
+      const result = await discoverMutation.mutateAsync({
+        gnIdentifier: gnIdentifier.trim(),
+        categoryCodes: selectedCodes,
+        persist: false,
+      });
+      setDiscoveredGn(gnIdentifier.trim());
+      setCandidates(result.candidates);
+      setRejectedCount(result.rejectedCount);
+      setSavedNames({});
+      if (result.candidates.length === 0) {
+        toast.info("No destinations found in that GN area.");
+      } else {
+        toast.success(`Found ${result.candidates.length} destination(s).`);
+      }
+    } catch (error) {
+      toast.error(problemMessage(error, "Failed to discover destinations."));
+    }
+  };
+
+  const handleSaveCandidate = async (candidate: DestinationCandidate) => {
+    const mappedIds = candidate.categoryCodes
+      .map((code) => categoryIdByCode.get(code))
+      .filter((id): id is string => Boolean(id));
+    const fallbackIds =
+      mappedIds.length > 0
+        ? mappedIds
+        : selectedCodes
+            .map((code) => categoryIdByCode.get(code))
+            .filter((id): id is string => Boolean(id));
+
+    try {
+      await registerMutation.mutateAsync({
+        name: candidate.name,
+        gnIdentifier: discoveredGn || gnIdentifier.trim(),
+        latitude: candidate.coordinates.latitude,
+        longitude: candidate.coordinates.longitude,
+        categoryIds: fallbackIds,
+        description: candidate.description,
+        sourceUrls: candidate.sourceUrls,
+      });
+      setSavedNames((prev) => ({ ...prev, [candidate.name]: true }));
+      toast.success(`Saved "${candidate.name}" to database.`);
+    } catch (error) {
+      toast.error(
+        problemMessage(error, `Failed to save "${candidate.name}".`),
+      );
+    }
+  };
+
+  const handleApprove = async (id: string, name: string) => {
+    try {
+      await approveMutation.mutateAsync(id);
+      toast.success(`Approved "${name}".`);
+    } catch (error) {
+      toast.error(problemMessage(error, `Failed to approve "${name}".`));
+    }
+  };
+
+  const destinations = destinationsQuery.data?.destinations ?? [];
+  const totalCount = destinationsQuery.data?.pageInfo.totalCount ?? 0;
 
   return (
     <main className="max-w-5xl w-full mx-auto px-6 pb-16 flex flex-col gap-8">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-brand-600">
-            Place Collection
-          </h1>
-          <p className="text-gray-700 mt-1">
-            Collect and review destinations by Grama Niladhari division.
-          </p>
-        </div>
-        <Button
-          onClick={() =>
-            alert("Demo: place collection request submitted.")
-          }
-        >
-          ＋ Start collection
-        </Button>
+      <div>
+        <h1 className="text-3xl font-bold text-brand-600">Place Collection</h1>
+        <p className="text-gray-700 mt-1">
+          Discover destinations by Grama Niladhari division, save them to the
+          database, approve, and search nearby facilities.
+        </p>
       </div>
 
-      <div className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-4">
-        <div className="flex flex-col md:flex-row gap-4 items-start md:items-center">
-          <div className="w-full md:w-auto flex-1">
-            <Search
-              placeholder="Search places or categories..."
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </div>
-          <select
-            value={division}
-            onChange={(e) => setDivision(e.target.value)}
-            className="w-full md:w-auto border border-brand-200 rounded-lg px-3 py-2 bg-white text-sm text-gray-700 focus:border-brand-400 outline-none"
-          >
-            <option>All divisions</option>
-            <option>Sigiriya</option>
-            <option>Habarana</option>
-            <option>Dambulla</option>
-          </select>
-          <Button variant="outline" onClick={() => {}}>
-            <SearchIcon className="w-4 h-4 mr-2" /> Filters
-          </Button>
+      {/* --- Discover Destinations Form --- */}
+      <section className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-5">
+        <div className="flex items-center gap-2">
+          <Compass className="w-5 h-5 text-brand-500" />
+          <h2 className="text-lg font-bold text-brand-600">
+            Discover Destinations
+          </h2>
         </div>
 
-        <div className="bg-white rounded-xl shadow border border-brand-200/50 overflow-hidden">
+        <form onSubmit={handleDiscover} className="flex flex-col gap-4">
+          <div className="flex flex-col md:flex-row gap-4 items-end">
+            <div className="flex-1 w-full relative">
+              <Input
+                label="GN Area (Name or Code)"
+                placeholder="Type 2+ letters, e.g. Galle Face or 498A"
+                autoComplete="off"
+                value={gnIdentifier}
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                onChange={(e) => {
+                  setGnIdentifier(e.target.value);
+                  setShowSuggestions(true);
+                }}
+              />
+              {showSuggestions &&
+                debouncedGn.trim().length >= 2 &&
+                (gnSuggestionsQuery.isLoading ||
+                  (gnSuggestionsQuery.data?.length ?? 0) > 0) && (
+                  <ul
+                    role="listbox"
+                    aria-label="GN area suggestions"
+                    className="absolute z-20 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-lg border border-brand-200 bg-white shadow-lg divide-y divide-brand-100"
+                  >
+                    {gnSuggestionsQuery.isLoading && (
+                      <li className="px-3 py-2 text-xs text-gray-500">
+                        Searching GN areas...
+                      </li>
+                    )}
+                    {(gnSuggestionsQuery.data ?? []).map((item) => (
+                      <li key={`${item.gnIdentifier}-${item.name}-${item.dsd}`}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setGnIdentifier(item.gnIdentifier);
+                            setShowSuggestions(false);
+                          }}
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-brand-50 transition-colors cursor-pointer flex items-center justify-between gap-2"
+                        >
+                          <span className="font-semibold text-brand-600">
+                            {item.name}
+                          </span>
+                          <span className="text-xs text-gray-500">
+                            {[item.dsd, item.district]
+                              .filter(Boolean)
+                              .join(", ")}{" "}
+                            ({item.gnIdentifier})
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </div>
+            <Button
+              type="submit"
+              disabled={discoverMutation.isPending}
+              className="w-full md:w-auto"
+            >
+              <SearchIcon className="w-4 h-4 mr-2" />
+              {discoverMutation.isPending
+                ? "Searching..."
+                : "Search Destinations"}
+            </Button>
+          </div>
+
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
+              Categories (optional)
+            </p>
+            {categoriesQuery.isLoading ? (
+              <p className="text-xs text-gray-500">Loading categories...</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {categories.map((cat) => {
+                  const active = selectedCodes.includes(cat.code);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => toggleCategory(cat.code)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? "bg-brand-400/10 text-brand-600 border-brand-400"
+                          : "bg-white text-gray-700 border-brand-200/70 hover:border-brand-400"
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </form>
+
+        {/* --- Discovered Preview Results --- */}
+        {(candidates.length > 0 || rejectedCount > 0) && (
+          <div className="border-t border-brand-100 pt-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-brand-600">
+                Discovered Results ({candidates.length})
+              </h3>
+              {rejectedCount > 0 && (
+                <span className="text-xs text-gray-500">
+                  {rejectedCount} outside GN boundary filtered out
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              {candidates.map((candidate) => {
+                const isSaved = Boolean(savedNames[candidate.name]);
+                return (
+                  <div
+                    key={`${candidate.name}-${candidate.coordinates.latitude}-${candidate.coordinates.longitude}`}
+                    className="rounded-xl border border-brand-200/60 bg-brand-50/40 p-4 flex flex-col md:flex-row md:items-start md:justify-between gap-4"
+                  >
+                    <div className="flex-1 flex flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-bold text-brand-600">
+                          {candidate.name}
+                        </p>
+                        <span className="text-xs font-mono text-gray-500">
+                          {candidate.coordinates.latitude.toFixed(5)},{" "}
+                          {candidate.coordinates.longitude.toFixed(5)}
+                        </span>
+                      </div>
+                      {candidate.description && (
+                        <p className="text-sm text-gray-700">
+                          {candidate.description}
+                        </p>
+                      )}
+                      {candidate.categoryCodes.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-1">
+                          {candidate.categoryCodes.map((code) => (
+                            <span
+                              key={code}
+                              className="text-xs px-2 py-0.5 rounded bg-white border border-brand-200 text-gray-600"
+                            >
+                              {code}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {candidate.sourceUrls.length > 0 && (
+                        <div className="flex flex-wrap gap-3 mt-1">
+                          {candidate.sourceUrls.map((url) => (
+                            <a
+                              key={url}
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs text-brand-500 hover:underline inline-flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Source
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <Button
+                      variant={isSaved ? "outline" : "primary"}
+                      disabled={isSaved || registerMutation.isPending}
+                      onClick={() => handleSaveCandidate(candidate)}
+                      className="shrink-0"
+                    >
+                      <Database className="w-4 h-4 mr-1.5" />
+                      {isSaved ? "Saved" : "Save to Database"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* --- Saved Destinations List --- */}
+      <section className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-4">
+        <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
+          <h2 className="text-lg font-bold text-brand-600">
+            Saved Destinations
+          </h2>
+          <div className="flex flex-col md:flex-row gap-3 w-full md:w-auto">
+            <div className="w-full md:w-64">
+              <Search
+                placeholder="Search saved destinations..."
+                value={searchText}
+                onChange={(e) => {
+                  setSearchText(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
+            <label className="sr-only" htmlFor="destination-status-filter">
+              Filter by status
+            </label>
+            <select
+              id="destination-status-filter"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as RecordStatus | "");
+                setPage(1);
+              }}
+              className="border border-brand-200 rounded-lg px-3 py-2 bg-white text-sm text-gray-700 focus:border-brand-400 outline-none"
+            >
+              <option value="">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-brand-200/50 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-brand-100/50">
+                <tr className="border-b border-brand-100/50 bg-brand-50/40">
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                     PLACE
                   </th>
@@ -132,57 +421,89 @@ export function Places() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((x) => (
-                  <tr
-                    key={x.id}
-                    className="border-b border-brand-100/50 hover:bg-brand-50 transition-colors"
-                  >
-                    <td className="px-4 py-3">
-                      <div>
-                        <p className="text-sm font-bold text-brand-600">
-                          {x.name}
-                        </p>
-                        <p className="text-xs text-gray-500">{x.id}</p>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {x.division}
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {x.category}
-                    </td>
-                    <td className="px-4 py-3 text-gray-700 font-mono text-xs">
-                      {x.location}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge value={x.status} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => update(x.id, "Approved")}
-                          className="w-8 h-8 rounded-lg bg-green-100 text-green-600 flex items-center justify-center hover:bg-green-200 transition-colors"
-                          title="Approve"
-                        >
-                          <Check className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => update(x.id, "Rejected")}
-                          className="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center hover:bg-red-200 transition-colors"
-                          title="Reject"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
+                {destinationsQuery.isLoading && (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-4 py-8 text-center text-gray-500"
+                    >
+                      Loading saved destinations...
                     </td>
                   </tr>
-                ))}
-                {filtered.length === 0 && (
+                )}
+                {!destinationsQuery.isLoading &&
+                  destinations.map((dest) => (
+                    <tr
+                      key={dest.id}
+                      className="border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors"
+                    >
+                      <td className="px-4 py-3">
+                        <p className="text-sm font-bold text-brand-600">
+                          {dest.name}
+                        </p>
+                        {dest.description && (
+                          <p className="text-xs text-gray-500 line-clamp-1 max-w-xs">
+                            {dest.description}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-gray-700">
+                        {dest.gnIdentifier}
+                      </td>
+                      <td className="px-4 py-3 text-gray-700">
+                        {dest.categoryIds
+                          .map((id) => categoryById.get(id) ?? id)
+                          .join(", ") || "—"}
+                      </td>
+                      <td className="px-4 py-3 text-gray-700 font-mono text-xs">
+                        {dest.latitude.toFixed(5)}, {dest.longitude.toFixed(5)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge value={dest.status} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={
+                              dest.status === "approved" ||
+                              approveMutation.isPending
+                            }
+                            onClick={() => handleApprove(dest.id, dest.name)}
+                            className="w-8 h-8 rounded-lg bg-green-100 text-green-700 flex items-center justify-center hover:bg-green-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            aria-label={`Approve ${dest.name}`}
+                            title="Approve destination"
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              navigate({
+                                to: "/facilities",
+                                search: {
+                                  destinationId: dest.id,
+                                  destinationName: dest.name,
+                                  latitude: dest.latitude,
+                                  longitude: dest.longitude,
+                                },
+                              })
+                            }
+                            className="text-xs px-2.5 py-1.5"
+                          >
+                            <MapPin className="w-3.5 h-3.5 mr-1" />
+                            Facilities
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                {!destinationsQuery.isLoading && destinations.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-4 py-12 text-center">
                       <EmptyState
-                        message="No places match your search."
-                        subMessage="Try adjusting your search or filter criteria."
+                        message="No saved destinations found."
+                        subMessage="Discover destinations above and save them to the database."
                       />
                     </td>
                   </tr>
@@ -190,18 +511,22 @@ export function Places() {
               </tbody>
             </table>
           </div>
-          {filtered.length > 0 && (
+          {totalCount > 0 && (
             <div className="px-4 py-3 border-t border-brand-100/50 flex items-center justify-between">
               <span className="text-xs font-bold text-gray-500">
-                {filtered.length} place(s)
-              </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-brand-400 bg-brand-400/10 px-2.5 py-1 rounded-full">
-                {filtered.length}
+                {totalCount} destination(s)
               </span>
             </div>
           )}
         </div>
-      </div>
+
+        <Pagination
+          currentPage={page}
+          totalCount={totalCount}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
+        />
+      </section>
     </main>
   );
 }

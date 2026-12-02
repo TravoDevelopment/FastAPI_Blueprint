@@ -3,7 +3,7 @@
 from typing import Annotated
 
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from platform_kit.access import require_access
 
 from app.core.security import rate_limit
@@ -21,13 +21,34 @@ from app.modules.discovery.schemas import (
     DestinationDiscoveryResponse,
     FacilityDiscoveryRequest,
     FacilityDiscoveryResponse,
+    GNSuggestionListResponse,
+    GNSuggestionResponse,
     NearbyFacilityResponse,
 )
 
 router = APIRouter(prefix="/discovery", tags=["discovery"], dependencies=[require_access()])
 
+READ_LIMIT = [rate_limit("120/minute")]
 WRITE_LIMIT = [rate_limit("60/minute")]
 DiscoveryUseCasesDep = Annotated[DiscoveryUseCases, Depends(Provide["discovery.use_cases"])]
+
+
+@router.get(
+    "/gn-divisions",
+    response_model=GNSuggestionListResponse,
+    operation_id="searchGnDivisions",
+    summary="Search GN Divisions",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def search_gn_divisions(
+    use_cases: DiscoveryUseCasesDep,
+    q: Annotated[str, Query(min_length=1, max_length=100)],
+    limit: Annotated[int, Query(ge=1, le=50)] = 15,
+) -> GNSuggestionListResponse:
+    """Suggest Sri Lanka GN divisions matching a name or code."""
+    results = await use_cases.search_gn_divisions(q, limit=limit)
+    return GNSuggestionListResponse(results=[GNSuggestionResponse.from_suggestion(item) for item in results])
 
 
 @router.post(
