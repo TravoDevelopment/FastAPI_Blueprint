@@ -15,8 +15,14 @@ import { Route as AuthenticatedRouteRouteImport } from "./routes/_authenticated/
 import { Route as GuestIndexRouteImport } from "./routes/_guest/index"
 import { Route as GuestResetPasswordRouteImport } from "./routes/_guest/reset-password"
 import { Route as GuestForgotPasswordRouteImport } from "./routes/_guest/forgot-password"
+import { Route as AuthenticatedSettingsRouteImport } from "./routes/_authenticated/settings"
+import { Route as AuthenticatedProfileRouteImport } from "./routes/_authenticated/profile"
+import { Route as AuthenticatedPlacesRouteImport } from "./routes/_authenticated/places"
 import { Route as AuthenticatedHomeRouteImport } from "./routes/_authenticated/home"
+import { Route as AuthenticatedFacilitiesRouteImport } from "./routes/_authenticated/facilities"
+import { Route as AuthenticatedDashboardRouteImport } from "./routes/_authenticated/dashboard"
 import { Route as AuthenticatedAccountRouteImport } from "./routes/_authenticated/account"
+import { Route as AuthenticatedJobJobIdRouteImport } from "./routes/_authenticated/job/$jobId"
 
 const VerifyEmailRoute = VerifyEmailRouteImport.update({
   id: "/verify-email",
@@ -46,9 +52,34 @@ const GuestForgotPasswordRoute = GuestForgotPasswordRouteImport.update({
   path: "/forgot-password",
   getParentRoute: () => GuestRouteRoute,
 } as any)
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
+  id: "/settings",
+  path: "/settings",
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
+  id: "/profile",
+  path: "/profile",
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPlacesRoute = AuthenticatedPlacesRouteImport.update({
+  id: "/places",
+  path: "/places",
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedHomeRoute = AuthenticatedHomeRouteImport.update({
   id: "/home",
   path: "/home",
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedFacilitiesRoute = AuthenticatedFacilitiesRouteImport.update({
+  id: "/facilities",
+  path: "/facilities",
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
+  id: "/dashboard",
+  path: "/dashboard",
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
@@ -56,22 +87,39 @@ const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
   path: "/account",
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedJobJobIdRoute = AuthenticatedJobJobIdRouteImport.update({
+  id: "/job/$jobId",
+  path: "/job/$jobId",
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   "/": typeof GuestIndexRoute
   "/verify-email": typeof VerifyEmailRoute
   "/account": typeof AuthenticatedAccountRoute
+  "/dashboard": typeof AuthenticatedDashboardRoute
+  "/facilities": typeof AuthenticatedFacilitiesRoute
   "/home": typeof AuthenticatedHomeRoute
+  "/places": typeof AuthenticatedPlacesRoute
+  "/profile": typeof AuthenticatedProfileRoute
+  "/settings": typeof AuthenticatedSettingsRoute
   "/forgot-password": typeof GuestForgotPasswordRoute
   "/reset-password": typeof GuestResetPasswordRoute
+  "/job/$jobId": typeof AuthenticatedJobJobIdRoute
 }
 export interface FileRoutesByTo {
   "/": typeof GuestIndexRoute
   "/verify-email": typeof VerifyEmailRoute
   "/account": typeof AuthenticatedAccountRoute
+  "/dashboard": typeof AuthenticatedDashboardRoute
+  "/facilities": typeof AuthenticatedFacilitiesRoute
   "/home": typeof AuthenticatedHomeRoute
+  "/places": typeof AuthenticatedPlacesRoute
+  "/profile": typeof AuthenticatedProfileRoute
+  "/settings": typeof AuthenticatedSettingsRoute
   "/forgot-password": typeof GuestForgotPasswordRoute
   "/reset-password": typeof GuestResetPasswordRoute
+  "/job/$jobId": typeof AuthenticatedJobJobIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -79,10 +127,16 @@ export interface FileRoutesById {
   "/_guest": typeof GuestRouteRouteWithChildren
   "/verify-email": typeof VerifyEmailRoute
   "/_authenticated/account": typeof AuthenticatedAccountRoute
+  "/_authenticated/dashboard": typeof AuthenticatedDashboardRoute
+  "/_authenticated/facilities": typeof AuthenticatedFacilitiesRoute
   "/_authenticated/home": typeof AuthenticatedHomeRoute
+  "/_authenticated/places": typeof AuthenticatedPlacesRoute
+  "/_authenticated/profile": typeof AuthenticatedProfileRoute
+  "/_authenticated/settings": typeof AuthenticatedSettingsRoute
   "/_guest/forgot-password": typeof GuestForgotPasswordRoute
   "/_guest/reset-password": typeof GuestResetPasswordRoute
   "/_guest/": typeof GuestIndexRoute
+  "/_authenticated/job/$jobId": typeof AuthenticatedJobJobIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -90,27 +144,45 @@ export interface FileRouteTypes {
     | "/"
     | "/verify-email"
     | "/account"
+    | "/dashboard"
+    | "/facilities"
     | "/home"
+    | "/places"
+    | "/profile"
+    | "/settings"
     | "/forgot-password"
     | "/reset-password"
+    | "/job/$jobId"
   fileRoutesByTo: FileRoutesByTo
   to:
     | "/"
     | "/verify-email"
     | "/account"
+    | "/dashboard"
+    | "/facilities"
     | "/home"
+    | "/places"
+    | "/profile"
+    | "/settings"
     | "/forgot-password"
     | "/reset-password"
+    | "/job/$jobId"
   id:
     | "__root__"
     | "/_authenticated"
     | "/_guest"
     | "/verify-email"
     | "/_authenticated/account"
+    | "/_authenticated/dashboard"
+    | "/_authenticated/facilities"
     | "/_authenticated/home"
+    | "/_authenticated/places"
+    | "/_authenticated/profile"
+    | "/_authenticated/settings"
     | "/_guest/forgot-password"
     | "/_guest/reset-password"
     | "/_guest/"
+    | "/_authenticated/job/$jobId"
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -163,11 +235,46 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof GuestForgotPasswordRouteImport
       parentRoute: typeof GuestRouteRoute
     }
+    "/_authenticated/settings": {
+      id: "/_authenticated/settings"
+      path: "/settings"
+      fullPath: "/settings"
+      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    "/_authenticated/profile": {
+      id: "/_authenticated/profile"
+      path: "/profile"
+      fullPath: "/profile"
+      preLoaderRoute: typeof AuthenticatedProfileRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    "/_authenticated/places": {
+      id: "/_authenticated/places"
+      path: "/places"
+      fullPath: "/places"
+      preLoaderRoute: typeof AuthenticatedPlacesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     "/_authenticated/home": {
       id: "/_authenticated/home"
       path: "/home"
       fullPath: "/home"
       preLoaderRoute: typeof AuthenticatedHomeRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    "/_authenticated/facilities": {
+      id: "/_authenticated/facilities"
+      path: "/facilities"
+      fullPath: "/facilities"
+      preLoaderRoute: typeof AuthenticatedFacilitiesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    "/_authenticated/dashboard": {
+      id: "/_authenticated/dashboard"
+      path: "/dashboard"
+      fullPath: "/dashboard"
+      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     "/_authenticated/account": {
@@ -177,17 +284,36 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthenticatedAccountRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    "/_authenticated/job/$jobId": {
+      id: "/_authenticated/job/$jobId"
+      path: "/job/$jobId"
+      fullPath: "/job/$jobId"
+      preLoaderRoute: typeof AuthenticatedJobJobIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
+  AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
+  AuthenticatedFacilitiesRoute: typeof AuthenticatedFacilitiesRoute
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
+  AuthenticatedPlacesRoute: typeof AuthenticatedPlacesRoute
+  AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
+  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
+  AuthenticatedJobJobIdRoute: typeof AuthenticatedJobJobIdRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountRoute: AuthenticatedAccountRoute,
+  AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
+  AuthenticatedFacilitiesRoute: AuthenticatedFacilitiesRoute,
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,
+  AuthenticatedPlacesRoute: AuthenticatedPlacesRoute,
+  AuthenticatedProfileRoute: AuthenticatedProfileRoute,
+  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
+  AuthenticatedJobJobIdRoute: AuthenticatedJobJobIdRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

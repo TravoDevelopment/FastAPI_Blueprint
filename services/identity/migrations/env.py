@@ -5,6 +5,7 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.schema import CreateSchema
 
 from app.core.config import config as app_config
 from app.models import BaseModel  # registry of every module's models
@@ -47,6 +48,7 @@ def do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
+        connection.execute(CreateSchema(app_config.DB_SCHEMA, if_not_exists=True))
         context.run_migrations()
 
 
@@ -60,6 +62,12 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args={
+        "server_settings": {
+            "search_path": app_config.DB_SCHEMA,
+            "timezone": "UTC",
+            }
+        },
     )
 
     async with connectable.connect() as connection:

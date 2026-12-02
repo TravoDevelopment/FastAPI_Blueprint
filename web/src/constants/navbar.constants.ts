@@ -10,4 +10,24 @@ export const NAV_ITEMS = [
     label: "Account",
     to: "/account",
   },
+  {
+    label: "Dashboard",
+    to: "/dashboard",
+  },
+  {
+    label: "Places",
+    to: "/places",
+  },
+  {
+    label: "Facilities",
+    to: "/facilities",
+  },
+  {
+    label: "Profile",
+    to: "/profile",
+  },
+  {
+    label: "Settings",
+    to: "/settings",
+  },
 ] as const;
