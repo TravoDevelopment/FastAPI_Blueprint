@@ -13,9 +13,9 @@ from app.modules.discovery.domain.value_objects import (
     GNSelection,
     SearchRadius,
 )
-from app.modules.discovery.infrastructure.groq_search_provider import (
-    GroqDestinationSearchProvider,
-    GroqFacilitySearchProvider,
+from app.modules.discovery.infrastructure.llm_search_provider import (
+    LLMDestinationSearchProvider,
+    LLMFacilitySearchProvider,
 )
 from app.modules.discovery.infrastructure.survey_gn_boundary_provider import SurveyGNBoundaryProvider
 
@@ -80,15 +80,15 @@ async def test_survey_gn_boundary_provider_maps_http_error_to_unavailable() -> N
         await provider.get_boundary(GNSelection("498A"))
 
 
-async def test_groq_destination_provider_requires_api_key() -> None:
-    provider = GroqDestinationSearchProvider(api_key=None)
+async def test_llm_destination_provider_requires_api_key() -> None:
+    provider = LLMDestinationSearchProvider(api_key=None)
     boundary = GNBoundary("498A", '{"type":"Polygon","coordinates":[]}')
 
     with pytest.raises(DiscoveryProviderUnavailable):
         await provider.search(boundary=boundary, category_codes=("HIKING_TREKKING",))
 
 
-async def test_groq_destination_provider_uses_browser_search_and_parses_fenced_json() -> None:
+async def test_llm_destination_provider_parses_fenced_json() -> None:
     payload = {
         "candidates": [
             {
@@ -104,21 +104,22 @@ async def test_groq_destination_provider_uses_browser_search_and_parses_fenced_j
     }
     captured_body: dict[str, object] = {}
 
-    def groq_handler(request: httpx.Request) -> httpx.Response:
+    def llm_handler(request: httpx.Request) -> httpx.Response:
         captured_body.update(json.loads(request.content))
         return httpx.Response(200, json={"choices": [{"message": {"content": f"```json\n{json.dumps(payload)}\n```"}}]})
 
-    provider = GroqDestinationSearchProvider(
+    provider = LLMDestinationSearchProvider(
         api_key=SecretStr("test-key"),
-        model="openai/gpt-oss-120b",
-        transport=httpx.MockTransport(groq_handler),
+        base_url="https://api.openai.com/v1",
+        model="gpt-4o-mini",
+        transport=httpx.MockTransport(llm_handler),
     )
     boundary = GNBoundary("498A", '{"type":"Polygon","coordinates":[]}', display_name="Makumbura North, Colombo")
 
     result = await provider.search(boundary=boundary, category_codes=("HIKING_TREKKING",))
 
-    assert captured_body["model"] == "openai/gpt-oss-120b"
-    assert captured_body["tools"] == [{"type": "browser_search"}]
+    assert captured_body["model"] == "gpt-4o-mini"
+    assert "tools" not in captured_body
     assert result == [
         DestinationCandidate(
             name="Cedar Trail",
@@ -130,7 +131,7 @@ async def test_groq_destination_provider_uses_browser_search_and_parses_fenced_j
     ]
 
 
-async def test_groq_facility_provider_uses_tavily_when_configured_and_maps_errors() -> None:
+async def test_llm_facility_provider_uses_tavily_when_configured_and_maps_errors() -> None:
     payload = {
         "facilities": [
             {
@@ -146,7 +147,7 @@ async def test_groq_facility_provider_uses_tavily_when_configured_and_maps_error
     tavily_payload = {
         "results": [{"title": "Trail Parking", "url": "https://example.org/parking", "content": "Open 24h"}]
     }
-    provider = GroqFacilitySearchProvider(
+    provider = LLMFacilitySearchProvider(
         api_key=SecretStr("test-key"),
         tavily_api_key=SecretStr("tvly-test"),
         transport=httpx.MockTransport(
@@ -171,10 +172,26 @@ async def test_groq_facility_provider_uses_tavily_when_configured_and_maps_error
         )
     ]
 
-    failing_search = GroqFacilitySearchProvider(
+    failing_search = LLMFacilitySearchProvider(
         api_key=SecretStr("test-key"),
         tavily_api_key=SecretStr("tvly-test"),
         search_transport=httpx.MockTransport(lambda _req: httpx.Response(503, text="unavailable")),
     )
     with pytest.raises(DiscoveryProviderUnavailable):
         await failing_search.search(center=Coordinates(6.9, 79.9), radius=SearchRadius(500), category_codes=())
+
+
+def test_settings_reads_generic_llm_env_vars() -> None:
+    from app.core.config import Settings
+
+    settings = Settings(
+        LLM_API_KEY=SecretStr("gemini-k"),
+        LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai",
+        LLM_MODEL="gemini-2.5-flash",
+        LLM_TIMEOUT_SECONDS=45.0,
+    )
+    assert settings.LLM_API_KEY is not None
+    assert settings.LLM_API_KEY.get_secret_value() == "gemini-k"
+    assert settings.LLM_BASE_URL == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert settings.LLM_MODEL == "gemini-2.5-flash"
+    assert settings.LLM_TIMEOUT_SECONDS == 45.0

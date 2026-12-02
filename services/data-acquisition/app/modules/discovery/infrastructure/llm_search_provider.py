@@ -34,6 +34,36 @@ _FACILITY_SYSTEM_PROMPT = (
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
+def _boundary_bbox_summary(geojson_geometry: str) -> str:
+    """Summarize GeoJSON coordinates as a compact WGS84 bounding box to keep prompts small."""
+    try:
+        geom = json.loads(geojson_geometry)
+    except ValueError:
+        return "Sri Lanka"
+
+    coords: list[tuple[float, float]] = []
+
+    def _collect(node: object) -> None:
+        if (
+            isinstance(node, list)
+            and len(node) >= 2
+            and isinstance(node[0], (int, float))
+            and isinstance(node[1], (int, float))
+        ):
+            coords.append((float(node[1]), float(node[0])))
+        elif isinstance(node, list):
+            for child in node:
+                _collect(child)
+
+    if isinstance(geom, dict):
+        _collect(geom.get("coordinates"))
+    if not coords:
+        return "Sri Lanka"
+    lats = [c[0] for c in coords]
+    lons = [c[1] for c in coords]
+    return f"lat [{min(lats):.4f}, {max(lats):.4f}], lon [{min(lons):.4f}, {max(lons):.4f}]"
+
+
 def _extract_json_object(raw: str) -> dict[str, Any]:
     cleaned = _JSON_FENCE_RE.sub("", raw.strip()).strip()
     try:
@@ -54,7 +84,7 @@ async def _search_tavily(
     query: str,
     api_key: str,
     timeout_seconds: float,
-    max_results: int = 8,
+    max_results: int = 5,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[dict[str, str]]:
     try:
@@ -83,13 +113,13 @@ async def _search_tavily(
                 {
                     "title": title.strip() if isinstance(title, str) else "",
                     "url": url.strip(),
-                    "snippet": snippet.strip() if isinstance(snippet, str) else "",
+                    "snippet": snippet.strip()[:300] if isinstance(snippet, str) else "",
                 }
             )
     return results
 
 
-async def _query_groq_json(
+async def _query_llm_json(
     *,
     api_key: SecretStr | None,
     base_url: str,
@@ -97,13 +127,12 @@ async def _query_groq_json(
     timeout_seconds: float,
     system_prompt: str,
     user_prompt: str,
-    use_browser_search: bool,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Send a JSON chat completion request to the Groq API (with optional built-in browser_search)."""
+    """Send a JSON chat completion request to any OpenAI-compatible LLM API."""
     secret = api_key.get_secret_value().strip() if api_key is not None else ""
     if not secret:
-        raise DiscoveryProviderUnavailable("Groq API key is not configured yet")
+        raise DiscoveryProviderUnavailable("LLM API key is not configured yet")
 
     headers = {
         "Authorization": f"Bearer {secret}",
@@ -117,10 +146,6 @@ async def _query_groq_json(
             {"role": "user", "content": user_prompt},
         ],
     }
-    if use_browser_search:
-        body["tools"] = [{"type": "browser_search"}]
-    else:
-        body["response_format"] = {"type": "json_object"}
 
     try:
         async with httpx.AsyncClient(timeout=timeout_seconds, transport=transport) as client:
@@ -128,21 +153,21 @@ async def _query_groq_json(
             response.raise_for_status()
             payload = response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise DiscoveryProviderUnavailable("Groq API request failed") from exc
+        raise DiscoveryProviderUnavailable("LLM API request failed") from exc
 
     if not isinstance(payload, dict):
-        raise DiscoveryProviderUnavailable("Groq API returned an invalid response")
+        raise DiscoveryProviderUnavailable("LLM API returned an invalid response")
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise DiscoveryProviderUnavailable("Groq API returned no choices")
+        raise DiscoveryProviderUnavailable("LLM API returned no choices")
     message = choices[0].get("message")
     if not isinstance(message, dict) or not isinstance(message.get("content"), str):
-        raise DiscoveryProviderUnavailable("Groq API returned an empty message")
+        raise DiscoveryProviderUnavailable("LLM API returned an empty message")
 
     try:
         return _extract_json_object(message["content"])
     except ValueError as exc:
-        raise DiscoveryProviderUnavailable("Groq API returned invalid JSON content") from exc
+        raise DiscoveryProviderUnavailable("LLM API returned invalid JSON content") from exc
 
 
 def _parse_coordinates(item: dict[str, Any]) -> Coordinates | None:
@@ -170,12 +195,12 @@ def _ground_urls(urls: tuple[str, ...], allowed_urls: set[str] | None) -> tuple[
     return tuple(url for url in urls if url in allowed_urls)
 
 
-class _BaseGroqProvider:
+class _BaseLLMProvider:
     def __init__(
         self,
         api_key: SecretStr | None = None,
-        base_url: str = "https://api.groq.com/openai/v1",
-        model: str = "openai/gpt-oss-120b",
+        base_url: str = "https://api.openai.com/v1",
+        model: str = "gpt-4o-mini",
         timeout_seconds: float = 30.0,
         tavily_api_key: SecretStr | None = None,
         web_search_timeout_seconds: float = 15.0,
@@ -191,10 +216,10 @@ class _BaseGroqProvider:
         self.transport = transport
         self.search_transport = search_transport
 
-    def _require_groq_key(self) -> None:
+    def _require_api_key(self) -> None:
         secret = self.api_key.get_secret_value().strip() if self.api_key is not None else ""
         if not secret:
-            raise DiscoveryProviderUnavailable("Groq API key is not configured yet")
+            raise DiscoveryProviderUnavailable("LLM API key is not configured yet")
 
     def _tavily_key(self) -> str:
         return self.tavily_api_key.get_secret_value().strip() if self.tavily_api_key is not None else ""
@@ -204,22 +229,20 @@ class _BaseGroqProvider:
         *,
         system_prompt: str,
         user_prompt: str,
-        use_browser_search: bool,
     ) -> dict[str, Any]:
-        return await _query_groq_json(
+        return await _query_llm_json(
             api_key=self.api_key,
             base_url=self.base_url,
             model=self.model,
             timeout_seconds=self.timeout_seconds,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            use_browser_search=use_browser_search,
             transport=self.transport,
         )
 
 
-class GroqDestinationSearchProvider(_BaseGroqProvider, DestinationSearchProvider):
-    """Discover unverified destination candidates inside a GN boundary using Web Search + Groq API."""
+class LLMDestinationSearchProvider(_BaseLLMProvider, DestinationSearchProvider):
+    """Discover unverified destination candidates inside a GN boundary using Web Search + OpenAI-compatible LLM API."""
 
     async def search(
         self,
@@ -227,7 +250,7 @@ class GroqDestinationSearchProvider(_BaseGroqProvider, DestinationSearchProvider
         boundary: GNBoundary,
         category_codes: tuple[str, ...],
     ) -> list[DestinationCandidate]:
-        self._require_groq_key()
+        self._require_api_key()
         area_label = (
             f"{boundary.display_name} (GN {boundary.identifier})" if boundary.display_name else boundary.identifier
         )
@@ -252,17 +275,17 @@ class GroqDestinationSearchProvider(_BaseGroqProvider, DestinationSearchProvider
             allowed_urls = {item["url"] for item in web_results}
             web_section = f"Web search results (cite ONLY these URLs in source_urls): {json.dumps(web_results)}\n"
 
+        bbox = _boundary_bbox_summary(boundary.geojson_geometry)
         user_prompt = (
             f"Find notable places/destinations inside Sri Lanka GN division '{area_label}' "
             f"matching categories: {readable_categories} (category_codes: {list(category_codes)}).\n"
-            f"Boundary GeoJSON geometry: {boundary.geojson_geometry}\n"
+            f"Approximate bounding box: {bbox}\n"
             f"{web_section}"
             f'Respond as JSON: {{"candidates": [...]}}'
         )
         data = await self._query_json(
             system_prompt=_DESTINATION_SYSTEM_PROMPT,
             user_prompt=user_prompt,
-            use_browser_search=not bool(tavily_key),
         )
 
         raw_candidates = data.get("candidates")
@@ -290,8 +313,8 @@ class GroqDestinationSearchProvider(_BaseGroqProvider, DestinationSearchProvider
         return results
 
 
-class GroqFacilitySearchProvider(_BaseGroqProvider, FacilitySearchProvider):
-    """Discover nearby facility candidates around coordinates using Web Search + Groq API."""
+class LLMFacilitySearchProvider(_BaseLLMProvider, FacilitySearchProvider):
+    """Discover nearby facility candidates around coordinates using Web Search + OpenAI-compatible LLM API."""
 
     async def search(
         self,
@@ -300,7 +323,7 @@ class GroqFacilitySearchProvider(_BaseGroqProvider, FacilitySearchProvider):
         radius: SearchRadius,
         category_codes: tuple[str, ...],
     ) -> list[FacilityCandidate]:
-        self._require_groq_key()
+        self._require_api_key()
         readable_categories = (
             ", ".join(code.replace("_", " ").lower() for code in category_codes)
             if category_codes
@@ -332,7 +355,6 @@ class GroqFacilitySearchProvider(_BaseGroqProvider, FacilitySearchProvider):
         data = await self._query_json(
             system_prompt=_FACILITY_SYSTEM_PROMPT,
             user_prompt=user_prompt,
-            use_browser_search=not bool(tavily_key),
         )
 
         raw_facilities = data.get("facilities")

@@ -110,6 +110,9 @@
           "listCategories",
           "listDestinationFacilities",
           "listSourceReferences"
+        ]
+      }
+    },
     "dataAcquisitionScrapingJobs": {
       "name": "Data Acquisition: scraping jobs",
       "description": "Manage scraping schedules, parent executions, and child job workflows.",
@@ -142,7 +145,7 @@
     "user": [
       "ownAccount",
       "monitoringItems",
-      "dataAcquisitionSourceRegistry"
+      "dataAcquisitionSourceRegistry",
       "dataAcquisitionScrapingJobs"
     ],
     "admin": [
@@ -152,7 +155,7 @@
       "monitoringItems",
       "dataAcquisitionSourceRegistry",
       "dataAcquisitionDiscovery",
-      "dataAcquisitionPlaceRegistry"
+      "dataAcquisitionPlaceRegistry",
       "dataAcquisitionScrapingJobs"
     ]
   }

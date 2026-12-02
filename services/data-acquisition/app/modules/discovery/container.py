@@ -2,9 +2,9 @@ from dependency_injector import containers, providers
 
 from app.core.config import config
 from app.modules.discovery.application.use_cases import DiscoveryUseCases
-from app.modules.discovery.infrastructure.groq_search_provider import (
-    GroqDestinationSearchProvider,
-    GroqFacilitySearchProvider,
+from app.modules.discovery.infrastructure.llm_search_provider import (
+    LLMDestinationSearchProvider,
+    LLMFacilitySearchProvider,
 )
 from app.modules.discovery.infrastructure.shapely_geographic_validator import ShapelyGeographicValidator
 from app.modules.discovery.infrastructure.source_registry_gateway import SourceRegistryGateway
@@ -21,20 +21,20 @@ class DiscoveryContainer(containers.DeclarativeContainer):
         timeout_seconds=config.GN_BOUNDARY_TIMEOUT_SECONDS,
     )
     destination_provider = providers.Factory(
-        GroqDestinationSearchProvider,
-        api_key=config.GROQ_API_KEY,
-        base_url=config.GROQ_BASE_URL,
-        model=config.GROQ_MODEL,
-        timeout_seconds=config.GROQ_TIMEOUT_SECONDS,
+        LLMDestinationSearchProvider,
+        api_key=config.LLM_API_KEY,
+        base_url=config.LLM_BASE_URL,
+        model=config.LLM_MODEL,
+        timeout_seconds=config.LLM_TIMEOUT_SECONDS,
         tavily_api_key=config.TAVILY_API_KEY,
         web_search_timeout_seconds=config.WEB_SEARCH_TIMEOUT_SECONDS,
     )
     facility_provider = providers.Factory(
-        GroqFacilitySearchProvider,
-        api_key=config.GROQ_API_KEY,
-        base_url=config.GROQ_BASE_URL,
-        model=config.GROQ_MODEL,
-        timeout_seconds=config.GROQ_TIMEOUT_SECONDS,
+        LLMFacilitySearchProvider,
+        api_key=config.LLM_API_KEY,
+        base_url=config.LLM_BASE_URL,
+        model=config.LLM_MODEL,
+        timeout_seconds=config.LLM_TIMEOUT_SECONDS,
         tavily_api_key=config.TAVILY_API_KEY,
         web_search_timeout_seconds=config.WEB_SEARCH_TIMEOUT_SECONDS,
     )

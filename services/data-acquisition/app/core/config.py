@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from pydantic_settings import SettingsConfigDict
 from platform_kit.settings import ServiceSettings
 from pydantic import SecretStr
+from pydantic_settings import SettingsConfigDict
 
 _SERVICE_DIR = Path(__file__).resolve().parents[2]
 
@@ -25,10 +25,10 @@ class Settings(ServiceSettings):
     RATE_LIMIT_STORAGE_URI: str = "memory://"
 
     # --- Business configuration ---
-    GROQ_API_KEY: SecretStr | None = None
-    GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
-    GROQ_MODEL: str = "openai/gpt-oss-120b"
-    GROQ_TIMEOUT_SECONDS: float = 30.0
+    LLM_API_KEY: SecretStr | None = None
+    LLM_BASE_URL: str = "https://api.openai.com/v1"
+    LLM_MODEL: str = "gpt-4o-mini"
+    LLM_TIMEOUT_SECONDS: float = 30.0
     TAVILY_API_KEY: SecretStr | None = None
     WEB_SEARCH_TIMEOUT_SECONDS: float = 15.0
     GN_BOUNDARY_URL: str | None = None
