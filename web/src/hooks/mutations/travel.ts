@@ -1,0 +1,208 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import dataAcquisitionClient from "../../lib/dataAcquisitionClient";
+import {
+  type Destination,
+  destinationDiscoveryResponseSchema,
+  type DestinationDiscoveryResponse,
+  destinationSchema,
+  type Facility,
+  facilityDiscoveryResponseSchema,
+  type FacilityDiscoveryResponse,
+  facilitySchema,
+} from "../../models/travel";
+
+export interface DiscoverDestinationsInput {
+  gnIdentifier: string;
+  categoryCodes: string[];
+  persist?: boolean;
+}
+
+export const useDiscoverDestinations = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      input: DiscoverDestinationsInput,
+    ): Promise<DestinationDiscoveryResponse> => {
+      const response = await dataAcquisitionClient.post(
+        "/v1/discovery/destinations",
+        {
+          gnIdentifier: input.gnIdentifier.trim(),
+          categoryCodes: input.categoryCodes,
+          persist: input.persist ?? false,
+        },
+      );
+      return destinationDiscoveryResponseSchema.parse(response.data);
+    },
+    onSuccess: (data) => {
+      if (data.persisted) {
+        queryClient.invalidateQueries({ queryKey: ["destinations"] });
+      }
+    },
+  });
+};
+
+export interface RegisterDestinationInput {
+  name: string;
+  gnIdentifier: string;
+  latitude: number;
+  longitude: number;
+  categoryIds: string[];
+  description: string;
+  sourceUrls?: string[];
+}
+
+export const useRegisterDestination = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      input: RegisterDestinationInput,
+    ): Promise<Destination> => {
+      const response = await dataAcquisitionClient.post(
+        "/v1/source-registry/destinations",
+        {
+          name: input.name,
+          gnIdentifier: input.gnIdentifier,
+          latitude: input.latitude,
+          longitude: input.longitude,
+          categoryIds: input.categoryIds,
+          description: input.description,
+        },
+      );
+      const saved = destinationSchema.parse(response.data);
+
+      for (const url of input.sourceUrls ?? []) {
+        await dataAcquisitionClient.post(
+          "/v1/source-registry/source-references",
+          {
+            url,
+            destinationId: saved.id,
+          },
+        );
+      }
+
+      return saved;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["destinations"] });
+    },
+  });
+};
+
+export const useApproveDestination = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (destinationId: string): Promise<Destination> => {
+      const response = await dataAcquisitionClient.post(
+        `/v1/source-registry/destinations/${destinationId}:approve`,
+      );
+      return destinationSchema.parse(response.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["destinations"] });
+    },
+  });
+};
+
+export interface DiscoverFacilitiesInput {
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  categoryCodes: string[];
+}
+
+export const useDiscoverFacilities = () => {
+  return useMutation({
+    mutationFn: async (
+      input: DiscoverFacilitiesInput,
+    ): Promise<FacilityDiscoveryResponse> => {
+      const response = await dataAcquisitionClient.post(
+        "/v1/discovery/facilities",
+        {
+          latitude: input.latitude,
+          longitude: input.longitude,
+          radiusMeters: input.radiusMeters,
+          categoryCodes: input.categoryCodes,
+        },
+      );
+      return facilityDiscoveryResponseSchema.parse(response.data);
+    },
+  });
+};
+
+export interface RegisterFacilityInput {
+  name: string;
+  latitude: number;
+  longitude: number;
+  categoryIds: string[];
+  details: Record<string, string>;
+  sourceUrls?: string[];
+  destinationId?: string;
+  distanceMeters?: number;
+}
+
+export const useRegisterFacility = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: RegisterFacilityInput): Promise<Facility> => {
+      const response = await dataAcquisitionClient.post(
+        "/v1/source-registry/facilities",
+        {
+          name: input.name,
+          latitude: input.latitude,
+          longitude: input.longitude,
+          categoryIds: input.categoryIds,
+          details: input.details,
+        },
+      );
+      const saved = facilitySchema.parse(response.data);
+
+      if (input.destinationId && input.distanceMeters !== undefined) {
+        await dataAcquisitionClient.post(
+          `/v1/source-registry/destinations/${input.destinationId}/facilities`,
+          {
+            facilityId: saved.id,
+            distanceMeters: input.distanceMeters,
+            distanceType: "haversine",
+          },
+        );
+      }
+
+      for (const url of input.sourceUrls ?? []) {
+        await dataAcquisitionClient.post(
+          "/v1/source-registry/source-references",
+          {
+            url,
+            facilityId: saved.id,
+          },
+        );
+      }
+
+      return saved;
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["facilities"] });
+      if (variables.destinationId) {
+        queryClient.invalidateQueries({
+          queryKey: ["destination-facilities", variables.destinationId],
+        });
+      }
+    },
+  });
+};
+
+export const useApproveFacility = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (facilityId: string): Promise<Facility> => {
+      const response = await dataAcquisitionClient.post(
+        `/v1/source-registry/facilities/${facilityId}:approve`,
+      );
+      return facilitySchema.parse(response.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["facilities"] });
+      queryClient.invalidateQueries({ queryKey: ["destination-facilities"] });
+    },
+  });
+};

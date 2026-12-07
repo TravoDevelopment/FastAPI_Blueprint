@@ -16,6 +16,7 @@ class Settings(ServiceSettings):
 
     SERVICE_NAME: str = "data-acquisition"
     DB_SCHEMA: str = "data_acquisition"
+    AUTH_COOKIE_NAME: str = "x-path-token"
     # The central access document (config/access-control.json in the repository). The image sets
     # ACCESS_CONFIG_PATH=/app/config/access-control.json; mount a ConfigMap over it to change access.
     ACCESS_CONFIG_PATH: str = str(_SERVICE_DIR.parent.parent / "config" / "access-control.json")

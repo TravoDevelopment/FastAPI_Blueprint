@@ -86,6 +86,7 @@
       "description": "Administrator-only destination and facility discovery previews.",
       "endpoints": {
         "data-acquisition": [
+          "searchGnDivisions",
           "discoverDestinations",
           "discoverFacilities",
           "discoverArea"

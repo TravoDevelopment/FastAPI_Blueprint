@@ -5,7 +5,7 @@ import httpx
 
 from app.modules.discovery.application.ports import GNBoundaryProvider
 from app.modules.discovery.domain.exceptions import DiscoveryProviderUnavailable, GNBoundaryNotFound
-from app.modules.discovery.domain.value_objects import GNBoundary, GNSelection
+from app.modules.discovery.domain.value_objects import GNBoundary, GNSelection, GNSuggestion
 
 
 def _escape_sql_literal(value: str) -> str:
@@ -100,3 +100,62 @@ class SurveyGNBoundaryProvider(GNBoundaryProvider):
             geojson_geometry=json.dumps(geometry),
             display_name=", ".join(name_parts),
         )
+
+    async def search_divisions(self, query: str, *, limit: int = 15) -> list[GNSuggestion]:
+        if not self.boundary_url:
+            raise DiscoveryProviderUnavailable("Official GN geometry endpoint is not configured yet")
+
+        needle = query.strip()
+        if not needle:
+            return []
+
+        escaped = _escape_sql_literal(needle.upper())
+        where = f"UPPER(GND_N) LIKE '%{escaped}%' OR UPPER(GND_NO) LIKE '%{escaped}%'"
+        params = {
+            "where": where,
+            "outFields": "GND_NO,GND_N,DSD_N,DISTRICT_N",
+            "returnGeometry": "false",
+            "resultRecordCount": str(limit),
+            "orderByFields": "GND_N",
+            "f": "json",
+        }
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            ) as client:
+                response = await client.get(f"{self.boundary_url}/query", params=params)
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise DiscoveryProviderUnavailable("Official GN geometry endpoint request failed") from exc
+
+        if not isinstance(payload, dict) or "error" in payload:
+            raise DiscoveryProviderUnavailable("Official GN geometry endpoint returned an error")
+
+        features = payload.get("features")
+        if not isinstance(features, list):
+            return []
+
+        suggestions: list[GNSuggestion] = []
+        for feature in features:
+            if not isinstance(feature, dict):
+                continue
+            attrs = feature.get("attributes")
+            if not isinstance(attrs, dict):
+                continue
+            gn_id = str(attrs.get("GND_NO") or attrs.get("GND_N") or "").strip()
+            name = str(attrs.get("GND_N") or gn_id).strip()
+            if not gn_id:
+                continue
+            suggestions.append(
+                GNSuggestion(
+                    gn_identifier=gn_id,
+                    name=name,
+                    dsd=str(attrs.get("DSD_N") or "").strip(),
+                    district=str(attrs.get("DISTRICT_N") or "").strip(),
+                )
+            )
+        return suggestions

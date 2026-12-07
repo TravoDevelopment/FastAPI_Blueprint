@@ -101,6 +101,14 @@ class FacilityCandidate:
 
 
 @dataclass(frozen=True, slots=True)
+class GNSuggestion:
+    gn_identifier: str
+    name: str
+    dsd: str = ""
+    district: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class NearbyFacility:
     facility: FacilityCandidate
     distance_meters: float

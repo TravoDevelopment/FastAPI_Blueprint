@@ -33,6 +33,7 @@ from app.modules.discovery.domain.value_objects import (
     Coordinates,
     DestinationCandidate,
     GNSelection,
+    GNSuggestion,
     NearbyFacility,
     SearchRadius,
 )
@@ -102,6 +103,9 @@ class DiscoveryUseCases:
         self.facility_provider = facility_provider
         self.geography = geography
         self.registry_gateway = registry_gateway
+
+    async def search_gn_divisions(self, query: str, *, limit: int = 15) -> list[GNSuggestion]:
+        return await self.boundary_provider.search_divisions(query, limit=limit)
 
     async def discover_destinations(self, command: DiscoverDestinationsCommand) -> DestinationDiscoveryResult:
         selection = GNSelection(command.gn_identifier)
