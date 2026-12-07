@@ -74,6 +74,19 @@ class LinkedFacilityRecord:
     distance_type: str
 
 
+@dataclass(frozen=True, slots=True)
+class FacilityCategorySnapshotRecord:
+    """One destination paired with one facility-type category (read-only snapshot row)."""
+
+    destination_id: UUID
+    destination_name: str
+    latitude: float
+    longitude: float
+    facility_category_id: UUID
+    facility_category_name: str
+    category_code: str = ""
+
+
 class SourceRegistryRepository(ABC):
     @abstractmethod
     async def add(self, source: AcquisitionSource) -> None:
@@ -204,3 +217,26 @@ class SourceRegistryRepository(ABC):
         facility_id: UUID | None,
     ) -> builtins.list[SourceReference]:
         """Supporting source references filtered optionally by owner."""
+
+    @abstractmethod
+    async def get_discovery_snapshot(
+        self,
+    ) -> builtins.list[tuple[UUID, str, UUID, str]]:
+        """
+        Distinct (destination x facility category) pairs reachable through the link tables:
+        destination -> linked facilities -> each facility's facility-type categories.
+
+        Returns tuples of (destination_id, destination_name, facility_category_id, facility_category_name).
+        Used to build discovery snapshots for scraping jobs.
+        """
+
+    @abstractmethod
+    async def list_facility_category_snapshot(
+        self,
+    ) -> builtins.list[FacilityCategorySnapshotRecord]:
+        """
+        Read-only snapshot: every destination crossed with every facility-type category.
+
+        Pairs each destination with each category whose type is 'facility'; destination-type
+        categories are ignored. Ordered by destination name then category name.
+        """

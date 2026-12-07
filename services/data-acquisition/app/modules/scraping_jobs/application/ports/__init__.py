@@ -1,4 +1,9 @@
+from app.modules.scraping_jobs.application.ports.discovery_snapshot_repository import DiscoverySnapshotRepository
 from app.modules.scraping_jobs.application.ports.event_publisher import EventPublisher
+from app.modules.scraping_jobs.application.ports.facility_discovery import (
+    FacilityDiscoveryPort,
+    FacilityPersistencePort,
+)
 from app.modules.scraping_jobs.application.ports.job_attempt_repository import JobAttemptRepository
 from app.modules.scraping_jobs.application.ports.parent_execution_repository import ParentExecutionRepository
 from app.modules.scraping_jobs.application.ports.schedule_occurrence_repository import ScheduleOccurrenceRepository
@@ -6,7 +11,10 @@ from app.modules.scraping_jobs.application.ports.scraping_job_repository import 
 from app.modules.scraping_jobs.application.ports.scraping_schedule_repository import ScrapingScheduleRepository
 
 __all__ = [
+    "DiscoverySnapshotRepository",
     "EventPublisher",
+    "FacilityDiscoveryPort",
+    "FacilityPersistencePort",
     "JobAttemptRepository",
     "ParentExecutionRepository",
     "ScheduleOccurrenceRepository",

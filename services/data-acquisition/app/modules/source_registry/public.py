@@ -22,6 +22,8 @@ from app.modules.source_registry.domain.entities import (
     Facility,
     SourceReference,
 )
+from app.modules.source_registry.application.ports import FacilityCategorySnapshotRecord
+from app.modules.source_registry.domain.exceptions import InvalidCategoryAssignment
 from app.modules.source_registry.domain.value_objects import CategoryType
 
 __all__ = [
@@ -31,6 +33,8 @@ __all__ = [
     "Destination",
     "DestinationFacility",
     "Facility",
+    "FacilityCategorySnapshotRecord",
+    "InvalidCategoryAssignment",
     "LinkFacilityCommand",
     "RegisterDestinationCommand",
     "RegisterFacilityCommand",

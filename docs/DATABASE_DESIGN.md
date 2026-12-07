@@ -327,9 +327,11 @@ erDiagram
         timestamptz updated_at
         int version
         uuid parent_execution_id FK
-        uuid source_id
-        text source_url
+        int sequence
+        uuid destination_id
+        varchar place_name
         uuid category_id
+        varchar facility_category_name
         varchar status
         text result_reference
         int retry_max_attempts
@@ -412,9 +414,15 @@ erDiagram
 | Column | Type | Constraints | Description & Comment |
 | :--- | :--- | :--- | :--- |
 | `parent_execution_id` | `UUID` | Not Null FK to `parent_executions.id`, `ON DELETE CASCADE`, indexed | Associates each child job with the execution whose discovery created it. |
-| `source_id` | `UUID` | Not Null | Identifies a source owned outside this module; intentionally no cross-service foreign key is used. |
-| `source_url` | `TEXT` | Not Null | Stores the validated HTTP(S) URL that the scraper must process. |
-| `category_id` | `UUID` | Not Null | Identifies the source category owned outside this module; intentionally no cross-service foreign key is used. |
+| `sequence` | `INTEGER` | Not Null, at least `1`, unique with `parent_execution_id` | Discovery order within one parent execution; later jobs cannot begin until earlier jobs are terminal. |
+| `destination_id` | `UUID` | Not Null | Identifies the discovered destination owned outside this module; intentionally no cross-service foreign key is used. |
+| `place_name` | `VARCHAR(160)` | Not Null | Stores the destination name captured by the discovery snapshot. |
+| `latitude` | `FLOAT` | Not Null, default `0` | Destination latitude captured by the discovery snapshot; used as the facility-discovery center. |
+| `longitude` | `FLOAT` | Not Null, default `0` | Destination longitude captured by the discovery snapshot; used as the facility-discovery center. |
+| `category_id` | `UUID` | Nullable (legacy rows) / Not Null for new jobs | Identifies the facility category owned outside this module; intentionally no cross-service foreign key is used. |
+| `category_code` | `VARCHAR(100)` | Not Null, default `''` | Discovery facility category code (e.g. `ACCOMMODATION_FACILITIES`) passed to `discover_facilities`. |
+| `facility_category_name` | `VARCHAR(160)` | Not Null | Stores the facility category name captured by the discovery snapshot. |
+| `radius_meters` | `INTEGER` | Not Null, default `1000` | Facility-discovery search radius for this child job. |
 | `status` | `VARCHAR(32)` | Not Null, indexed | Stores the job lifecycle state, including retryable and terminal outcomes. |
 | `result_reference` | `TEXT` | Nullable | Points to the produced scrape result without storing the result payload in the job row. |
 | `retry_max_attempts` | `INTEGER` | Not Null, default `3`, at least `1` | Persists the domain retry-policy limit used to bound attempts. |

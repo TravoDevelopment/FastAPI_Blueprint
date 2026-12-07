@@ -56,7 +56,9 @@
 
 - **Data Acquisition Endpoints**
 
+  - [List All Scraping Jobs (GET `/v1/scraping-jobs/`)](#list-all-scraping-jobs)
   - [List Scraping Jobs by Parent Execution (GET `/v1/parent-executions/{parent_execution_id}/scraping-jobs`)](#list-scraping-jobs-by-parent-execution)
+  - [Create Schedule Occurrence (POST `/v1/scraping-schedules/{schedule_id}/occurrences`)](#create-schedule-occurrence)
 
 - **Development Tools** (local development only)
 
@@ -2327,6 +2329,24 @@
 ---
 ## Data Acquisition Endpoints
 
+### <a id="list-facility-category-snapshot"></a>List Facility Category Snapshot
+
+<details>
+<summary>List Facility Category Snapshot (GET /v1/source-registry/facility-category-snapshot)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/source-registry/facility-category-snapshot` | GET | True (`listFacilityCategorySnapshot`) | Read-only snapshot pairing every destination with every facility-type category. Writes nothing. |
+
+> **Path and query parameters:** none. No request body.
+>
+> ```text
+> GET /v1/source-registry/facility-category-snapshot
+> ```
+>
+> **Response** (`200`): `{ "snapshots": [ { "destinationId": "...", "destinationName": "Sigiriya", "facilityCategoryId": "...", "facilityCategoryName": "Accommodation" } ], "totalCount": 24 }`. Every destination is paired with each category whose `type` is `facility`; destination-type categories are ignored. Ordered by destination name, then category name.
+</details>
+
 ### <a id="update-source"></a>Update Source
 
 <details>
@@ -2335,6 +2355,44 @@
 | URL | Method | Auth Required | Description |
 | --- | --- | --- | --- |
 | `/v1/sources/{source_id}` | PATCH | Yes, bearer token and `updateSource` grant | Update the supplied details and record the authenticated actor as `updatedBy`. |
+### <a id="list-all-scraping-jobs"></a>List All Scraping Jobs
+
+<details>
+<summary>List All Scraping Jobs (GET /v1/scraping-jobs/)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/scraping-jobs/` | GET | True (`listAllScrapingJobs`) | Returns every row in `data_acquisition.scraping_jobs`, ordered by `id` ascending. |
+
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/scraping-jobs/
+> ```
+>
+> `200 OK` returns `items` (each with `id`, `parentExecutionId`, `sequence`, `destinationId`, `placeName`, `latitude`, `longitude`, `categoryId`, `categoryCode`, `facilityCategoryName`, `radiusMeters`, `status`, `resultReference`, `retryPolicy`, `createdAt`, `updatedAt`) and `totalCount`. `sequence` is the discovery order within the parent execution.
+
+</details>
+
+### <a id="execute-parent-execution"></a>Execute Parent Execution
+
+<details>
+<summary>Execute Parent Execution (POST /v1/parent-executions/{parent_execution_id}:execute)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/parent-executions/{parent_execution_id}:execute` | POST | True (`executeParentExecution`) | Executes remaining child jobs sequentially in discovery order: facility discovery via the discovery module, persistence via the source registry, then the full job lifecycle to `SUCCEEDED`. Stops at the first retryable failure, which blocks later jobs. |
+
+> No request body.
+>
+> ```text
+> POST /v1/parent-executions/4ce9c768-29a3-4f3d-b77c-61db0cb4c761:execute
+> ```
+>
+> `200 OK` returns the parent execution with updated `status` and succeeded/failed/cancelled counts. Each completed job records `resultReference` as `facilities:<persisted-count>`.
+
+</details>
+
 ### <a id="list-scraping-jobs-by-parent-execution"></a>List Scraping Jobs by Parent Execution
 
 <details>
@@ -2342,7 +2400,8 @@
 
 | URL | Method | Auth Required | Description |
 | :--- | :--- | :--- | :--- |
-| `/v1/parent-executions/{parent_execution_id}/scraping-jobs` | GET | True (`listScrapingJobsByParentExecution`) | Returns one bounded page of child scraping jobs belonging to the parent execution. |
+| `/v1/parent-executions/{parent_execution_id}/scraping-jobs` | GET | True (`listScrapingJobsByParentExecution`) | Returns one bounded page of child scraping jobs belonging to the parent execution, ordered by discovery `sequence`. |
+| `/v1/scraping-jobs/{scraping_job_id}:begin-scraping` | POST | True (`beginScrapingJob`) | Begins a queued job only after every earlier job in the same parent execution is terminal; otherwise returns `409 previous_job_not_finished`. |
 
 > <details>
 > <summary>Request body</summary>
@@ -2503,6 +2562,90 @@
 </details>
 
 ---
+### <a id="create-schedule-occurrence"></a>Create Schedule Occurrence
+
+<details>
+<summary>Create Schedule Occurrence (POST /v1/scraping-schedules/{schedule_id}/occurrences)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/scraping-schedules/{schedule_id}/occurrences` | POST | True (`createScheduleOccurrence`) | Creates a pending occurrence for the schedule's next-run timestamp. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> **Path parameters:**
+>
+> - `schedule_id` (UUID, **Required**): Identifier of the schedule for which to create the occurrence.
+>
+> No request body or query parameters.
+>
+> ```text
+> POST /v1/scraping-schedules/38e87bd0-3bed-43c6-9474-0bce5526a937/occurrences
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `201 Created` returns the new pending occurrence.
+>
+> - `id` (UUID): Identifier of the created occurrence.
+> - `scheduleId` (UUID): Identifier of its parent schedule.
+> - `status` (string): Initial occurrence state, `pending`.
+>
+> ```json
+> {
+>   "id": "ef8a2080-d79a-4a2d-8059-380c2cd36cf2",
+>   "scheduleId": "38e87bd0-3bed-43c6-9474-0bce5526a937",
+>   "status": "pending"
+> }
+> ```
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> Errors use RFC 9457 Problem Details (`application/problem+json`).
+> A conflict response has the standard `status` and stable `code` fields:
+>
+> ```json
+> {
+>   "status": 409,
+>   "code": "schedule_occurrence_already_claimed"
+> }
+> ```
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `createScheduleOccurrence` grant.
+> - **404 Not Found** (`scraping_schedule_not_found`): The schedule ID does not exist.
+> - **409 Conflict** (`schedule_occurrence_already_claimed`): An occurrence already exists for the schedule's next-run timestamp.
+> - **422 Unprocessable Entity** (`validation_failed`): The path parameter is not a valid UUID.
+> - **429 Too Many Requests** (`rate_limited`): The write limit of 60 requests per minute is exceeded.
+>
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. POST schedule occurrence] --> B[2. Validate schedule UUID]
+>     B --> C[3. Check access grant]
+>     C --> D[4. Load schedule and derive occurrence key]
+>     D --> E[5. Persist pending occurrence]
+>     E --> F[6. Return occurrence with 201 Created]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C,D process;
+>     class E,F outcome;
+> ```
+> </details>
+
+</details>
+
 ## Health Endpoints
 
 ### <a id="liveness-probe"></a>Liveness Probe

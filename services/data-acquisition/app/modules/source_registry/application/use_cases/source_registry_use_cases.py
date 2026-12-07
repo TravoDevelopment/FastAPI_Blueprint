@@ -24,6 +24,7 @@ from app.modules.source_registry.application.ports import (
     CategoryRecord,
     DestinationPage,
     EventPublisher,
+    FacilityCategorySnapshotRecord,
     FacilityPage,
     LinkedFacilityRecord,
     SourcePage,
@@ -413,3 +414,26 @@ class SourceRegistryUseCases:
             destination_id=destination_id,
             facility_id=facility_id,
         )
+
+    async def get_discovery_snapshot(
+        self,
+    ) -> builtins.list[tuple[UUID, str, UUID, str]]:
+        """
+        Distinct (destination x facility category) pairs reachable through the link tables:
+        destination -> linked facilities -> each facility's facility-type categories.
+
+        Returns tuples of (destination_id, destination_name, facility_category_id, facility_category_name).
+        Used to build discovery snapshots for scraping jobs.
+        """
+        return await self.repository.get_discovery_snapshot()
+
+    async def list_facility_category_snapshot(
+        self,
+    ) -> builtins.list[FacilityCategorySnapshotRecord]:
+        """
+        Read-only snapshot: every destination crossed with every facility-type category.
+
+        Pairs each destination with each category whose type is 'facility'; destination-type
+        categories are ignored. Writes nothing.
+        """
+        return await self.repository.list_facility_category_snapshot()

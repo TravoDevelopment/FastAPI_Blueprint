@@ -14,36 +14,6 @@ Welcome! This document provides commands, rules, and guidelines for developing a
 
 ---
 
-## 🚀 Quick Commands
-
-### Frontend (`web/`)
-
-* **Install:** `pnpm install`
-* **Development Server:** `pnpm dev`
-* **Production Build:** `pnpm build`
-* **Preview Build:** `pnpm preview`
-* **Linting:** `pnpm lint`
-* **Lint & Fix:** `pnpm lint:fix`
-* **Formatting:** `pnpm format`
-* **Format Check:** `pnpm format:check`
-* **Unit Testing (watch):** `pnpm test`
-* **Unit Testing (UI):** `pnpm test:ui`
-* **Unit Testing (coverage):** `pnpm test:cov`
-* **E2E Testing:** `pnpm test:e2e`
-
-### Repository layout
-
-| Path | What it is |
-| :--- | :--- |
-| `services/identity/` | Identity (auth, users) and audit; issues the access tokens |
-| `packages/platform-kit/` | Shared technical building blocks (no business rules): central access control, and the base for future domain services |
-| `specs/<service>/<module>/` | One folder per module: `service.yaml`, `<module>.rules.yaml`, `<module>.domain.yaml` (rules, test cases and design shared by the developer and QA suites) |
-| `qa/<service>-acceptance/` | QA-owned black-box acceptance suites: HTTP API + `openapi.json` only, run against any environment |
-| `web/` | React front end |
-| `deploy/helm/app`, `deploy/helm/domain-service` | Helm charts: the identity service + web, and one release per domain service |
-
-Run each service's commands from its own folder. See `docs/adr/0016-independent-domain-services.md`.
-
 ### Domain services (`services/<name>/`)
 
 There is no domain service yet; the identity service is the only backend. A new one follows

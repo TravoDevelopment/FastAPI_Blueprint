@@ -65,6 +65,7 @@ class DiscoverFacilitiesCommand:
     center: Coordinates
     radius_meters: int = 1000
     category_codes: tuple[str, ...] = ()
+    place_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,9 +143,10 @@ class DiscoveryUseCases:
             command.category_codes, allowed=FACILITY_CATEGORY_CODES, kind="facility"
         )
         found = await self.facility_provider.search(
+            place_name=command.place_name,
             center=command.center,
             radius=radius,
-            category_codes=categories,
+            categories=categories,
         )
 
         accepted: list[NearbyFacility] = []
@@ -183,6 +185,7 @@ class DiscoveryUseCases:
                     center=destination.coordinates,
                     radius_meters=radius.meters,
                     category_codes=fac_categories,
+                    place_name=destination.name,
                 )
             )
             nearby.append(facilities)

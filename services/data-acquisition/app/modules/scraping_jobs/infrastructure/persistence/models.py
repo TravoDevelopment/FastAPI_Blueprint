@@ -7,6 +7,7 @@ from platform_kit.persistence import AuditColumnsMixin
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -96,8 +97,10 @@ class ParentExecutionModel(AuditColumnsMixin, Base):
 class ScrapingJobModel(AuditColumnsMixin, Base):
     __tablename__ = "scraping_jobs"
     __table_args__ = (
+        CheckConstraint("sequence >= 1", name="positive_sequence"),
         CheckConstraint("retry_max_attempts >= 1", name="positive_retry_max_attempts"),
         CheckConstraint("retry_delay_seconds >= 0", name="nonnegative_retry_delay_seconds"),
+        UniqueConstraint("parent_execution_id", "sequence", name="uq_scraping_jobs_parent_sequence"),
         Index("ix_scraping_jobs_parent_status", "parent_execution_id", "status"),
     )
 
@@ -107,9 +110,15 @@ class ScrapingJobModel(AuditColumnsMixin, Base):
         nullable=False,
         index=True,
     )
-    source_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), nullable=False, index=True)
-    source_url: Mapped[str] = mapped_column(Text, nullable=False)
-    category_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), nullable=False, index=True)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    destination_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), nullable=False, index=True)
+    place_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0"))
+    longitude: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0"))
+    category_id: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True), nullable=True, index=True)
+    category_code: Mapped[str] = mapped_column(String(100), nullable=False, server_default=text("''"))
+    facility_category_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    radius_meters: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1000"))
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     result_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
     retry_max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("3"))

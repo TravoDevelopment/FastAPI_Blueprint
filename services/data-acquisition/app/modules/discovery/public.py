@@ -8,7 +8,14 @@ from app.modules.discovery.application.use_cases import (
     DiscoverFacilitiesCommand,
     DiscoveryUseCases,
 )
+from app.modules.discovery.domain.exceptions import (
+    DiscoveryProviderUnavailable,
+    InvalidCategoryCode,
+    InvalidCoordinates,
+    InvalidSearchRadius,
+)
 from app.modules.discovery.domain.value_objects import (
+    FACILITY_CATEGORY_CODES,
     Coordinates,
     DestinationCandidate,
     FacilityCandidate,
@@ -18,6 +25,8 @@ from app.modules.discovery.domain.value_objects import (
 __all__ = [
     "AreaDiscoveryResult",
     "Coordinates",
+    "DiscoveryProviderUnavailable",
+    "FACILITY_CATEGORY_CODES",
     "DestinationCandidate",
     "DestinationDiscoveryResult",
     "DiscoverAreaCommand",
@@ -25,5 +34,8 @@ __all__ = [
     "DiscoverFacilitiesCommand",
     "DiscoveryUseCases",
     "FacilityCandidate",
+    "InvalidCategoryCode",
+    "InvalidCoordinates",
+    "InvalidSearchRadius",
     "NearbyFacility",
 ]

@@ -108,6 +108,7 @@
           "listFacilities",
           "getFacility",
           "listCategories",
+          "listFacilityCategorySnapshot",
           "listDestinationFacilities",
           "listSourceReferences"
         ]
@@ -119,6 +120,7 @@
       "endpoints": {
         "data-acquisition": [
           "getScrapingJob",
+          "listAllScrapingJobs",
           "listScrapingJobsByParentExecution",
           "beginScrapingJob",
           "recordScrapingResult",
@@ -132,7 +134,9 @@
           "deleteScrapingSchedule",
           "startParentExecution",
           "discoverAndCreateScrapingJobs",
+          "createScheduleOccurrence",
           "claimScheduleOccurrence",
+          "executeParentExecution",
           "reconcileParentExecution"
         ]
       }

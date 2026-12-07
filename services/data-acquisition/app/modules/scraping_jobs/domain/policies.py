@@ -9,8 +9,10 @@ from app.modules.scraping_jobs.domain.exceptions import (
     InvalidParentExecutionState,
     InvalidScheduleOccurrenceState,
     InvalidScrapingScheduleState,
+    PreviousJobNotFinished,
 )
 from app.modules.scraping_jobs.domain.value_objects import (
+    TERMINAL_JOB_STATUSES,
     ChildExecutionSummary,
     JobAttemptStatus,
     ParentExecutionStatus,
@@ -30,8 +32,19 @@ if TYPE_CHECKING:
 
 
 def ensure_job_can_begin_scraping(job: "ScrapingJob") -> None:
-    if job.status is not ScrapingJobStatus.QUEUED:
-        raise InvalidJobTransition("Only queued jobs can begin scraping")
+    if job.status not in {ScrapingJobStatus.QUEUED, ScrapingJobStatus.RETRYABLE_FAILURE}:
+        raise InvalidJobTransition("Only queued or retryable-failure jobs can begin scraping")
+
+
+def ensure_previous_jobs_finished(previous_jobs: Iterable["ScrapingJob"]) -> None:
+    """Enforces sequential execution within one parent execution.
+
+    A child job may start only after every earlier job in discovery order is
+    terminal. In particular, a retryable failure remains non-terminal and
+    therefore blocks the next job until it is resumed/recovered or cancelled.
+    """
+    if any(previous.status not in TERMINAL_JOB_STATUSES for previous in previous_jobs):
+        raise PreviousJobNotFinished("Previous scraping job has not finished")
 
 
 def ensure_job_can_accept_result(job: "ScrapingJob") -> None:
@@ -50,23 +63,23 @@ def ensure_job_can_succeed(job: "ScrapingJob") -> None:
 
 
 def ensure_job_can_fail(job: "ScrapingJob") -> None:
-    if job.status in {
-        ScrapingJobStatus.SUCCEEDED,
-        ScrapingJobStatus.PERMANENT_FAILURE,
-        ScrapingJobStatus.CANCELLED,
-        ScrapingJobStatus.FAILED,
-    }:
+    if job.status in TERMINAL_JOB_STATUSES:
         raise InvalidJobTransition("Terminal jobs cannot fail again")
 
 
 def ensure_job_can_cancel(job: "ScrapingJob") -> None:
-    if job.status in {
-        ScrapingJobStatus.SUCCEEDED,
-        ScrapingJobStatus.PERMANENT_FAILURE,
-        ScrapingJobStatus.CANCELLED,
-        ScrapingJobStatus.FAILED,
-    }:
+    if job.status in TERMINAL_JOB_STATUSES:
         raise InvalidJobTransition("Terminal jobs cannot be cancelled")
+
+
+def ensure_schedule_can_create_occurrence(
+    schedule: "ScrapingSchedule",
+) -> None:
+    if schedule.is_deleted:
+        raise InvalidScrapingScheduleState("Cannot create an occurrence for a deleted schedule.")
+
+    if not schedule.is_enabled:
+        raise InvalidScrapingScheduleState("Cannot create an occurrence for a disabled schedule.")
 
 
 def ensure_occurrence_can_be_claimed(occurrence: "ScheduleOccurrence") -> None:
@@ -151,31 +164,18 @@ def calculate_child_execution_summary(
 
     succeeded_count = sum(job.status is ScrapingJobStatus.SUCCEEDED for job in jobs)
 
-    failed_count = sum(
-        job.status
-        in {
-            ScrapingJobStatus.PERMANENT_FAILURE,
-            ScrapingJobStatus.FAILED,
-        }
-        for job in jobs
-    )
+    failed_count = sum(job.status in {ScrapingJobStatus.PERMANENT_FAILURE, ScrapingJobStatus.FAILED} for job in jobs)
 
     cancelled_count = sum(job.status is ScrapingJobStatus.CANCELLED for job in jobs)
 
     total_count = len(jobs)
 
-    active_count = sum(
-        job.status
-        not in {
-            ScrapingJobStatus.SUCCEEDED,
-            ScrapingJobStatus.PERMANENT_FAILURE,
-            ScrapingJobStatus.CANCELLED,
-            ScrapingJobStatus.FAILED,
-        }
-        for job in jobs
-    )
+    active_count = sum(job.status not in TERMINAL_JOB_STATUSES for job in jobs)
 
-    if active_count > 0:
+    if total_count == 0:
+        status = ParentExecutionStatus.SUCCEEDED
+
+    elif active_count > 0:
         status = ParentExecutionStatus.RUNNING
 
     elif cancelled_count == total_count:
@@ -209,8 +209,7 @@ def is_parent_execution_terminal(
         ParentExecutionStatus.CANCELLED,
     }
 
+
 def ensure_valid_attempt_number(attempt_number: int) -> None:
     if attempt_number < 1:
-        raise InvalidAttemptNumber(
-            "Attempt number must be at least 1"
-        )
+        raise InvalidAttemptNumber("Attempt number must be at least 1")

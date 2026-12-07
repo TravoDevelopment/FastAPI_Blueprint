@@ -8,8 +8,9 @@ class FacilitySearchProvider(ABC):
     async def search(
         self,
         *,
+        place_name: str | None,
         center: Coordinates,
         radius: SearchRadius,
-        category_codes: tuple[str, ...],
+        categories: tuple[str, ...],
     ) -> list[FacilityCandidate]:
         """Find nearby facility candidates around the center coordinates."""

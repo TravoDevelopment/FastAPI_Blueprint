@@ -1,9 +1,8 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from urllib.parse import urlparse
 
-from app.modules.scraping_jobs.domain.exceptions import InvalidOccurrenceKey, InvalidScrapingUrl
+from app.modules.scraping_jobs.domain.exceptions import InvalidOccurrenceKey
 
 
 class ScrapingJobStatus(StrEnum):
@@ -57,18 +56,6 @@ class JobAttemptStatus(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class SourceUrl:
-    value: str
-
-    def __post_init__(self) -> None:
-        cleaned = self.value.strip()
-        parsed = urlparse(cleaned)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise InvalidScrapingUrl("Source URL must be an absolute HTTP or HTTPS URL")
-        object.__setattr__(self, "value", cleaned)
-
-
-@dataclass(frozen=True, slots=True)
 class ScheduleName:
     value: str
 
@@ -92,6 +79,27 @@ class RetryPolicy:
 
     def next_retry_at(self, *, after: datetime) -> datetime:
         return after + timedelta(seconds=self.delay_seconds)
+
+
+@dataclass(frozen=True, slots=True)
+class JobSequence:
+    """Position of a child job within its parent execution's sequential run."""
+
+    value: int
+
+    def __post_init__(self) -> None:
+        if self.value < 1:
+            raise ValueError("Job sequence must be at least 1")
+
+
+TERMINAL_JOB_STATUSES = frozenset(
+    {
+        ScrapingJobStatus.SUCCEEDED,
+        ScrapingJobStatus.PERMANENT_FAILURE,
+        ScrapingJobStatus.CANCELLED,
+        ScrapingJobStatus.FAILED,
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)

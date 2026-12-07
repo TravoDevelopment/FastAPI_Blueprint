@@ -32,6 +32,7 @@ from app.modules.scraping_jobs.domain.exceptions import (
 from app.modules.scraping_jobs.domain.value_objects import (
     JobAttemptPhase,
     JobAttemptStatus,
+    JobSequence,
     OccurrenceKey,
     ParentExecutionStatus,
     RetryPolicy,
@@ -39,7 +40,6 @@ from app.modules.scraping_jobs.domain.value_objects import (
     ScheduleName,
     ScheduleOccurrenceStatus,
     ScrapingJobStatus,
-    SourceUrl,
     TriggerType,
 )
 from app.modules.scraping_jobs.infrastructure.persistence.models import (
@@ -78,11 +78,31 @@ class SqlAlchemyScrapingJobRepository(_SqlAlchemyRepository, ScrapingJobReposito
             raise ScrapingJobNotFound()
         return self._to_entity(row)
 
+    async def list_all(self) -> list[ScrapingJob]:
+        rows = await self.session.scalars(select(ScrapingJobModel).order_by(ScrapingJobModel.id.asc()))
+        return [self._to_entity(row) for row in rows]
+
     async def list_by_parent(self, parent_execution_id: UUID) -> list[ScrapingJob]:
         rows = await self.session.scalars(
             select(ScrapingJobModel)
             .where(ScrapingJobModel.parent_execution_id == parent_execution_id)
-            .order_by(ScrapingJobModel.created_at, ScrapingJobModel.id)
+            .order_by(ScrapingJobModel.sequence, ScrapingJobModel.id)
+        )
+        return [self._to_entity(row) for row in rows]
+
+    async def list_previous_by_parent(
+        self,
+        parent_execution_id: UUID,
+        *,
+        sequence: int,
+    ) -> list[ScrapingJob]:
+        rows = await self.session.scalars(
+            select(ScrapingJobModel)
+            .where(
+                ScrapingJobModel.parent_execution_id == parent_execution_id,
+                ScrapingJobModel.sequence < sequence,
+            )
+            .order_by(ScrapingJobModel.sequence, ScrapingJobModel.id)
         )
         return [self._to_entity(row) for row in rows]
 
@@ -101,7 +121,7 @@ class SqlAlchemyScrapingJobRepository(_SqlAlchemyRepository, ScrapingJobReposito
         rows = await self.session.scalars(
             select(ScrapingJobModel)
             .where(ScrapingJobModel.parent_execution_id == parent_execution_id)
-            .order_by(ScrapingJobModel.created_at, ScrapingJobModel.id)
+            .order_by(ScrapingJobModel.sequence, ScrapingJobModel.id)
             .offset(offset)
             .limit(limit)
         )
@@ -120,9 +140,15 @@ class SqlAlchemyScrapingJobRepository(_SqlAlchemyRepository, ScrapingJobReposito
         if row is None:
             raise ScrapingJobNotFound()
         row.parent_execution_id = scraping_job.parent_execution_id
-        row.source_id = scraping_job.source_id
-        row.source_url = scraping_job.source_url.value
+        row.sequence = scraping_job.sequence.value
+        row.destination_id = scraping_job.destination_id
+        row.place_name = scraping_job.place_name
+        row.latitude = scraping_job.latitude
+        row.longitude = scraping_job.longitude
         row.category_id = scraping_job.category_id
+        row.category_code = scraping_job.category_code
+        row.facility_category_name = scraping_job.facility_category_name
+        row.radius_meters = scraping_job.radius_meters
         row.status = scraping_job.status.value
         row.result_reference = scraping_job.result_reference
         row.retry_max_attempts = scraping_job.retry_policy.max_attempts
@@ -138,9 +164,15 @@ class SqlAlchemyScrapingJobRepository(_SqlAlchemyRepository, ScrapingJobReposito
         return ScrapingJobModel(
             id=scraping_job.id,
             parent_execution_id=scraping_job.parent_execution_id,
-            source_id=scraping_job.source_id,
-            source_url=scraping_job.source_url.value,
+            sequence=scraping_job.sequence.value,
+            destination_id=scraping_job.destination_id,
+            place_name=scraping_job.place_name,
+            latitude=scraping_job.latitude,
+            longitude=scraping_job.longitude,
             category_id=scraping_job.category_id,
+            category_code=scraping_job.category_code,
+            facility_category_name=scraping_job.facility_category_name,
+            radius_meters=scraping_job.radius_meters,
             status=scraping_job.status.value,
             result_reference=scraping_job.result_reference,
             retry_max_attempts=scraping_job.retry_policy.max_attempts,
@@ -155,9 +187,15 @@ class SqlAlchemyScrapingJobRepository(_SqlAlchemyRepository, ScrapingJobReposito
         return ScrapingJob(
             id=row.id,
             parent_execution_id=row.parent_execution_id,
-            source_id=row.source_id,
-            source_url=SourceUrl(row.source_url),
+            sequence=JobSequence(row.sequence),
+            destination_id=row.destination_id,
+            place_name=row.place_name,
+            latitude=row.latitude,
+            longitude=row.longitude,
             category_id=row.category_id,
+            category_code=row.category_code,
+            facility_category_name=row.facility_category_name,
+            radius_meters=row.radius_meters,
             status=ScrapingJobStatus(row.status),
             result_reference=row.result_reference,
             retry_policy=RetryPolicy(

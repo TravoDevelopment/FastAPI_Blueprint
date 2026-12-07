@@ -1,61 +1,107 @@
-"""
-Alembic environment for this service's own schema.
-
-The schema and the `alembic_version` table both live in `DB_SCHEMA`, so this service migrates
-independently of every other service sharing the same PostgreSQL server.
-"""
 
 import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool, text
+from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.schema import CreateSchema
 
-from app.core.config import config as settings
+from app.core.config import config as app_config
 from app.models import Base
 
 config = context.config
+
+# Escape "%" because ConfigParser treats it as interpolation.
+# Database passwords may contain "%" characters.
+config.set_main_option(
+    "sqlalchemy.url",
+    app_config.database_url.replace("%", "%%"),
+)
+
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+
+# Registry of all module models.
 target_metadata = Base.metadata
-SCHEMA = settings.DB_SCHEMA
 
-
-def _configure(**kwargs: object) -> None:
-    context.configure(
-        target_metadata=target_metadata,
-        version_table_schema=SCHEMA,
-        include_schemas=True,
-        include_name=lambda name, type_, _parent: type_ != "schema" or name == SCHEMA,
-        **kwargs,
-    )
+# This service manages only its own PostgreSQL schema.
+SCHEMA = app_config.DB_SCHEMA
 
 
 def run_migrations_offline() -> None:
-    _configure(url=settings.database_url, literal_binds=True, dialect_opts={"paramstyle": "named"})
+    """Run migrations in offline mode."""
+
+    url = config.get_main_option("sqlalchemy.url")
+
+    context.configure(
+        url=url,
+        target_metadata=target_metadata,
+        literal_binds=True,
+        dialect_opts={"paramstyle": "named"},
+        version_table_schema=SCHEMA,
+        include_schemas=True,
+        include_name=lambda name, type_, _parent: (
+            type_ != "schema" or name == SCHEMA
+        ),
+    )
+
     with context.begin_transaction():
         context.run_migrations()
 
 
 def do_run_migrations(connection: Connection) -> None:
-    connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}"'))
-    _configure(connection=connection)
+    """Configure and execute migrations using the database connection."""
+
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        version_table_schema=SCHEMA,
+        include_schemas=True,
+        include_name=lambda name, type_, _parent: (
+            type_ != "schema" or name == SCHEMA
+        ),
+    )
+
     with context.begin_transaction():
+        # Create the service schema only if it does not already exist.
+        connection.execute(
+            CreateSchema(SCHEMA, if_not_exists=True)
+        )
+
         context.run_migrations()
 
 
 async def run_async_migrations() -> None:
-    engine = create_async_engine(settings.database_url, poolclass=pool.NullPool)
-    async with engine.connect() as connection:
+    """Create an async engine and run migrations."""
+
+    connectable = async_engine_from_config(
+        config.get_section(config.config_ini_section, {}),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
+        connect_args={
+            "server_settings": {
+                "search_path": SCHEMA,
+                "timezone": "UTC",
+            }
+        },
+    )
+
+    async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
-        await connection.commit()
-    await engine.dispose()
+
+    await connectable.dispose()
+
+
+def run_migrations_online() -> None:
+    """Run migrations in online mode."""
+
+    asyncio.run(run_async_migrations())
 
 
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    asyncio.run(run_async_migrations())
+    run_migrations_online()

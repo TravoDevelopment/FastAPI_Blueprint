@@ -9,6 +9,7 @@ from app.modules.source_registry.application.ports import (
     CategoryRecord,
     DestinationPage,
     EventPublisher,
+    FacilityCategorySnapshotRecord,
     FacilityPage,
     LinkedFacilityRecord,
     SourcePage,
@@ -258,6 +259,55 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
             and (facility_id is None or ref.facility_id == facility_id)
         ]
         return sorted(matches, key=lambda ref: ref.collected_at, reverse=True)
+
+    async def get_discovery_snapshot(
+        self,
+    ) -> builtins.list[tuple[UUID, str, UUID, str]]:
+        # Mirror the real adapter: destination -> linked facilities -> facility categories.
+        category_names = {
+            cid: code.title()
+            for code, (cid, ctype) in self.category_codes.items()
+            if ctype is CategoryType.FACILITY
+        }
+        pairs: set[tuple[UUID, str, UUID, str]] = set()
+        for destination_id, facility_id in self.links:
+            destination = self.destinations.get(destination_id)
+            facility = self.facilities.get(facility_id)
+            if destination is None or facility is None:
+                continue
+            for category_id in facility.category_ids:
+                category_name = category_names.get(category_id)
+                if category_name is not None:
+                    pairs.add((destination.id, destination.name.value, category_id, category_name))
+        return sorted(pairs, key=lambda p: (p[1].casefold(), p[3].casefold()))
+
+
+    async def list_facility_category_snapshot(
+        self,
+    ) -> builtins.list[FacilityCategorySnapshotRecord]:
+        # Mirror the real adapter: every destination x every facility-type category.
+        facility_categories = sorted(
+            (
+                (cid, code, code.title())
+                for code, (cid, ctype) in self.category_codes.items()
+                if ctype is CategoryType.FACILITY
+            ),
+            key=lambda item: item[2].casefold(),
+        )
+        destinations = sorted(self.destinations.values(), key=lambda d: (d.name.value.casefold(), d.id))
+        return [
+            FacilityCategorySnapshotRecord(
+                destination_id=destination.id,
+                destination_name=destination.name.value,
+                latitude=destination.coordinates.latitude,
+                longitude=destination.coordinates.longitude,
+                facility_category_id=category_id,
+                facility_category_name=category_name,
+                category_code=category_code,
+            )
+            for destination in destinations
+            for category_id, category_code, category_name in facility_categories
+        ]
 
 
 class FakeEventPublisher(EventPublisher):

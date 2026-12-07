@@ -1,5 +1,7 @@
+import asyncio
 import json
 import re
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -32,6 +34,50 @@ _FACILITY_SYSTEM_PROMPT = (
 )
 
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+# Transient provider failures (rate limits, gateway errors, transport issues) are
+# retried with exponential backoff; a Retry-After header overrides the delay.
+_MAX_TRANSIENT_RETRIES = 3
+_BASE_BACKOFF_SECONDS = 1.0
+_MAX_BACKOFF_SECONDS = 16.0
+
+
+async def _with_transient_retry[T](operation: Callable[[], Awaitable[T]]) -> T:
+    """Await `operation`, retrying HTTP 429/5xx and transport errors with backoff."""
+    last_exc: httpx.HTTPError | None = None
+    for attempt in range(_MAX_TRANSIENT_RETRIES + 1):
+        try:
+            return await operation()
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status != 429 and status < 500:
+                raise
+            last_exc = exc
+            if attempt >= _MAX_TRANSIENT_RETRIES:
+                raise
+            await asyncio.sleep(_retry_delay_seconds(exc.response, attempt))
+        except httpx.TransportError as exc:
+            last_exc = exc
+            if attempt >= _MAX_TRANSIENT_RETRIES:
+                raise
+            await asyncio.sleep(_backoff_seconds(attempt))
+    assert last_exc is not None  # pragma: no cover - loop always returns or raises
+    raise last_exc
+
+
+def _backoff_seconds(attempt: int) -> float:
+    delay: float = min(_BASE_BACKOFF_SECONDS * 2**attempt, _MAX_BACKOFF_SECONDS)
+    return delay
+
+
+def _retry_delay_seconds(response: httpx.Response, attempt: int) -> float:
+    retry_after = response.headers.get("retry-after")
+    if retry_after:
+        try:
+            return max(0.0, min(float(retry_after), _MAX_BACKOFF_SECONDS))
+        except ValueError:
+            pass
+    return _backoff_seconds(attempt)
 
 
 def _boundary_bbox_summary(geojson_geometry: str) -> str:
@@ -87,7 +133,7 @@ async def _search_tavily(
     max_results: int = 5,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[dict[str, str]]:
-    try:
+    async def _request() -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=timeout_seconds, transport=transport) as client:
             response = await client.post(
                 "https://api.tavily.com/search",
@@ -95,6 +141,10 @@ async def _search_tavily(
             )
             response.raise_for_status()
             payload = response.json()
+            return payload if isinstance(payload, dict) else {}
+
+    try:
+        payload = await _with_transient_retry(_request)
     except (httpx.HTTPError, ValueError) as exc:
         raise DiscoveryProviderUnavailable("Tavily web search request failed") from exc
 
@@ -147,11 +197,14 @@ async def _query_llm_json(
         ],
     }
 
-    try:
+    async def _request() -> Any:
         async with httpx.AsyncClient(timeout=timeout_seconds, transport=transport) as client:
             response = await client.post(f"{base_url.rstrip('/')}/chat/completions", headers=headers, json=body)
             response.raise_for_status()
-            payload = response.json()
+            return response.json()
+
+    try:
+        payload = await _with_transient_retry(_request)
     except (httpx.HTTPError, ValueError) as exc:
         raise DiscoveryProviderUnavailable("LLM API request failed") from exc
 
@@ -319,23 +372,31 @@ class LLMFacilitySearchProvider(_BaseLLMProvider, FacilitySearchProvider):
     async def search(
         self,
         *,
+        place_name: str | None,
         center: Coordinates,
         radius: SearchRadius,
-        category_codes: tuple[str, ...],
+        categories: tuple[str, ...],
     ) -> list[FacilityCandidate]:
         self._require_api_key()
         readable_categories = (
-            ", ".join(code.replace("_", " ").lower() for code in category_codes)
-            if category_codes
+            ", ".join(category.strip() for category in categories if category.strip())
+            if categories
             else "parking, accommodation, and visitor facilities"
         )
+
+        destination_name = place_name.strip() if place_name and place_name.strip() else "the specified location"
 
         tavily_key = self._tavily_key()
         allowed_urls: set[str] | None = None
         web_section = ""
         if tavily_key:
             web_results = await _search_tavily(
-                query=f"Sri Lanka near {center.latitude:.4f},{center.longitude:.4f} {readable_categories}",
+                query=(
+                    f"{destination_name}, Sri Lanka "
+                    f"near coordinates {center.latitude:.4f},"
+                    f"{center.longitude:.4f} "
+                    f"facilities: {readable_categories}"
+                ),
                 api_key=tavily_key,
                 timeout_seconds=self.web_search_timeout_seconds,
                 transport=self.search_transport,
@@ -346,11 +407,22 @@ class LLMFacilitySearchProvider(_BaseLLMProvider, FacilitySearchProvider):
             web_section = f"Web search results (cite ONLY these URLs in source_urls): {json.dumps(web_results)}\n"
 
         user_prompt = (
-            f"Find facilities within {radius.meters} meters of coordinates "
-            f"({center.latitude}, {center.longitude}) matching categories: {readable_categories} "
-            f"(category_codes: {list(category_codes)}).\n"
+            "Find real facilities around the following tourist destination in Sri Lanka.\n"
+            f"Destination name: {destination_name}\n"
+            f"Destination coordinates: ({center.latitude}, {center.longitude})\n"
+            f"Maximum search radius: {radius.meters} meters\n"
+            f"Required facility categories: {json.dumps(list(categories))}\n\n"
+            "Instructions:\n"
+            "- Find real and existing facilities near the destination.\n"
+            "- Match facilities to the requested human-readable categories.\n"
+            "- Do not invent facilities, names, or coordinates.\n"
+            "- Include only facilities within the specified search radius.\n"
+            "- Provide accurate GPS coordinates.\n"
+            "- Include reliable HTTP/HTTPS source URLs.\n"
+            "- Do not return tourist destinations as facilities.\n"
+            "- Return an empty facilities array if no reliable results are found.\n\n"
             f"{web_section}"
-            f'Respond as JSON: {{"facilities": [...]}}'
+            'Return ONLY JSON in this format: {"facilities": [...]}'
         )
         data = await self._query_json(
             system_prompt=_FACILITY_SYSTEM_PROMPT,

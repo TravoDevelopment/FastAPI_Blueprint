@@ -18,15 +18,15 @@ from app.modules.scraping_jobs.application.use_cases import (
     ScrapingScheduleUseCases,
     StartParentExecutionCommand,
 )
-from app.modules.scraping_jobs.domain.value_objects import SourceUrl
 from app.modules.scraping_jobs.schemas import (
+    AllScrapingJobsResponse,
     ClaimScheduleOccurrenceRequest,
     CreatedScrapingJobsResponse,
     CreateScrapingScheduleRequest,
-    DiscoverScrapingJobsRequest,
     FailScrapingJobRequest,
     ParentExecutionResponse,
     RecordScrapingResultRequest,
+    ScheduleOccurrenceResponse,
     ScrapingJobList,
     ScrapingJobResponse,
     ScrapingScheduleResponse,
@@ -40,6 +40,22 @@ WRITE_LIMIT = [rate_limit("60/minute")]
 JOB_USE_CASES = "scraping_jobs.use_cases"
 SCHEDULE_USE_CASES = "scraping_jobs.scraping_schedule_use_cases"
 PARENT_EXECUTION_USE_CASES = "scraping_jobs.parent_execution_use_cases"
+
+
+@router.get(
+    "/scraping-jobs/",
+    response_model=AllScrapingJobsResponse,
+    operation_id="listAllScrapingJobs",
+    summary="List every scraping job",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_all_scraping_jobs(
+    use_cases: ScrapingJobUseCases = Depends(Provide[JOB_USE_CASES]),
+) -> AllScrapingJobsResponse:
+    jobs = await use_cases.list_all()
+    items = [ScrapingJobResponse.from_entity(job) for job in jobs]
+    return AllScrapingJobsResponse(items=items, total_count=len(items))
 
 
 @router.get(
@@ -85,7 +101,7 @@ async def list_scraping_jobs_by_parent_execution(
     "/scraping-jobs/{scraping_job_id}:begin-scraping",
     response_model=ScrapingJobResponse,
     operation_id="beginScrapingJob",
-    summary="Begin scraping a queued job",
+    summary="Begin scraping a queued job after earlier sibling jobs finish",
     dependencies=WRITE_LIMIT,
 )
 @inject
@@ -279,23 +295,36 @@ async def start_parent_execution(
     status_code=status.HTTP_201_CREATED,
     response_model=CreatedScrapingJobsResponse,
     operation_id="discoverAndCreateScrapingJobs",
-    summary="Create child jobs from a discovery snapshot",
+    summary="Create child jobs from a database discovery snapshot",
     dependencies=WRITE_LIMIT,
 )
 @inject
 async def discover_and_create_scraping_jobs(
     parent_execution_id: Annotated[UUID, Path(description="Parent execution identifier")],
-    body: DiscoverScrapingJobsRequest,
     use_cases: ParentExecutionUseCases = Depends(Provide[PARENT_EXECUTION_USE_CASES]),
 ) -> CreatedScrapingJobsResponse:
-    jobs = await use_cases.discover_and_create_jobs(
+    jobs = await use_cases.discover_and_create_jobs_from_database(
         parent_execution_id=parent_execution_id,
-        discovery_snapshot=[
-            (item.source_id, SourceUrl(item.source_url), item.category_id) for item in body.discovery_snapshot
-        ],
     )
     items = [ScrapingJobResponse.from_entity(job) for job in jobs]
     return CreatedScrapingJobsResponse(items=items, total_count=len(items))
+
+
+@router.post(
+    "/scraping-schedules/{schedule_id}/occurrences",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ScheduleOccurrenceResponse,
+    operation_id="createScheduleOccurrence",
+    summary="Create a schedule occurrence",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def create_schedule_occurrence(
+    schedule_id: Annotated[UUID, Path(description="Scraping schedule identifier")],
+    use_cases: ScrapingScheduleUseCases = Depends(Provide[SCHEDULE_USE_CASES]),
+) -> ScheduleOccurrenceResponse:
+    occurrence = await use_cases.create_occurrence(schedule_id)
+    return ScheduleOccurrenceResponse.from_entity(occurrence)
 
 
 @router.post(
@@ -316,6 +345,22 @@ async def claim_schedule_occurrence(
         occurrence_id=occurrence_id,
         schedule_id=body.schedule_id,
     )
+    return ParentExecutionResponse.from_entity(parent)
+
+
+@router.post(
+    "/parent-executions/{parent_execution_id}:execute",
+    response_model=ParentExecutionResponse,
+    operation_id="executeParentExecution",
+    summary="Execute child jobs sequentially via facility discovery",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def execute_parent_execution(
+    parent_execution_id: Annotated[UUID, Path(description="Parent execution identifier")],
+    use_cases: ParentExecutionUseCases = Depends(Provide[PARENT_EXECUTION_USE_CASES]),
+) -> ParentExecutionResponse:
+    parent = await use_cases.execute(parent_execution_id=parent_execution_id)
     return ParentExecutionResponse.from_entity(parent)
 
 

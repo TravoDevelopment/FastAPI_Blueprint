@@ -42,6 +42,8 @@ from app.modules.source_registry.schemas import (
     DestinationFacilityResponse,
     DestinationList,
     DestinationResponse,
+    FacilityCategorySnapshotItem,
+    FacilityCategorySnapshotList,
     FacilityCreate,
     FacilityList,
     FacilityResponse,
@@ -491,6 +493,24 @@ async def list_categories(
 ) -> CategoryList:
     categories = await use_cases.list_categories(category_type=type, active_only=active_only)
     return CategoryList(categories=[CategoryResponse.from_record(c) for c in categories])
+
+
+@registry_router.get(
+    "/facility-category-snapshot",
+    response_model=FacilityCategorySnapshotList,
+    operation_id="listFacilityCategorySnapshot",
+    summary="List Facility Category Snapshot",
+    responses=COMMON_ERRORS,
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_facility_category_snapshot(
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> FacilityCategorySnapshotList:
+    """Read-only snapshot: every destination paired with every facility-type category."""
+    snapshots = await use_cases.list_facility_category_snapshot()
+    items = [FacilityCategorySnapshotItem.from_record(record) for record in snapshots]
+    return FacilityCategorySnapshotList(snapshots=items, total_count=len(items))
 
 
 @registry_router.get(

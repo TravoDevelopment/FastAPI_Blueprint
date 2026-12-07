@@ -17,7 +17,11 @@ from platform_kit.http.pagination import CamelModel, PageInfo
 from pydantic import Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from app.modules.source_registry.application.ports import CategoryRecord, LinkedFacilityRecord
+from app.modules.source_registry.application.ports import (
+    CategoryRecord,
+    FacilityCategorySnapshotRecord,
+    LinkedFacilityRecord,
+)
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
     Destination,
@@ -247,6 +251,29 @@ class CategoryResponse(CamelModel):
 
 class CategoryList(CamelModel):
     categories: list[CategoryResponse]
+
+
+class FacilityCategorySnapshotItem(CamelModel):
+    """One destination paired with one facility-type category in the read-only snapshot."""
+
+    destination_id: UUID
+    destination_name: str
+    facility_category_id: UUID
+    facility_category_name: str
+
+    @classmethod
+    def from_record(cls, record: FacilityCategorySnapshotRecord) -> "FacilityCategorySnapshotItem":
+        return cls(
+            destination_id=record.destination_id,
+            destination_name=record.destination_name,
+            facility_category_id=record.facility_category_id,
+            facility_category_name=record.facility_category_name,
+        )
+
+
+class FacilityCategorySnapshotList(CamelModel):
+    snapshots: list[FacilityCategorySnapshotItem]
+    total_count: int
 
 
 class LinkedFacilityResponse(CamelModel):

@@ -32,8 +32,21 @@ class ScrapingJobRepository(ABC):
         """Loads a scraping job or raises ScrapingJobNotFound."""
 
     @abstractmethod
+    async def list_all(self) -> list[ScrapingJob]:
+        """Lists every scraping job, ordered by id."""
+
+    @abstractmethod
     async def list_by_parent(self, parent_execution_id: UUID) -> list[ScrapingJob]:
-        """Lists all child jobs belonging to a parent execution."""
+        """Lists all child jobs belonging to a parent execution in discovery sequence."""
+
+    @abstractmethod
+    async def list_previous_by_parent(
+        self,
+        parent_execution_id: UUID,
+        *,
+        sequence: int,
+    ) -> list[ScrapingJob]:
+        """Lists earlier jobs in one parent execution in discovery sequence."""
 
     @abstractmethod
     async def list_by_parent_page(

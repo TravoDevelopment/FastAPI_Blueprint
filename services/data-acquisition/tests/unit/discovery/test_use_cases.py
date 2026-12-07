@@ -107,9 +107,32 @@ async def test_facility_discovery_independently_checks_the_inclusive_radius() ->
 
     assert result == (NearbyFacility(FACILITY, 999), NearbyFacility(on_limit, 1_000))
     facility_provider.search.assert_awaited_once_with(
-        center=center, radius=SearchRadius(1_000), category_codes=("PARKING_FACILITIES",)
+        place_name=None, center=center, radius=SearchRadius(1_000), categories=("PARKING_FACILITIES",)
     )
     geography.distance_meters.assert_any_call(center, too_far.coordinates)
+
+
+async def test_facility_discovery_forwards_place_name_to_provider() -> None:
+    """A named destination search forwards its place name to the facility provider."""
+    use_cases, _, _, facility_provider, geography = _make_use_cases()
+    facility_provider.search.return_value = [FACILITY]
+    geography.distance_meters.return_value = 120
+
+    result = await use_cases.discover_facilities(
+        DiscoverFacilitiesCommand(
+            center=DESTINATION.coordinates,
+            category_codes=("PARKING_FACILITIES",),
+            place_name=DESTINATION.name,
+        )
+    )
+
+    assert result == (NearbyFacility(FACILITY, 120),)
+    facility_provider.search.assert_awaited_once_with(
+        place_name=DESTINATION.name,
+        center=DESTINATION.coordinates,
+        radius=SearchRadius(1_000),
+        categories=("PARKING_FACILITIES",),
+    )
 
 
 async def test_facility_discovery_validates_radius_before_search() -> None:
@@ -141,8 +164,18 @@ async def test_area_discovery_keeps_facility_buckets_in_destination_order() -> N
     assert result.nearby_by_destination == ((), (NearbyFacility(FACILITY, 120),))
     destination_provider.search.assert_awaited_once_with(boundary=boundary, category_codes=("HIKING_TREKKING",))
     assert facility_provider.search.await_args_list == [
-        call(center=DESTINATION.coordinates, radius=SearchRadius(250), category_codes=("PARKING_FACILITIES",)),
-        call(center=second.coordinates, radius=SearchRadius(250), category_codes=("PARKING_FACILITIES",)),
+        call(
+            place_name=DESTINATION.name,
+            center=DESTINATION.coordinates,
+            radius=SearchRadius(250),
+            categories=("PARKING_FACILITIES",),
+        ),
+        call(
+            place_name=second.name,
+            center=second.coordinates,
+            radius=SearchRadius(250),
+            categories=("PARKING_FACILITIES",),
+        ),
     ]
 
 
@@ -177,7 +210,7 @@ async def test_area_discovery_bounds_facility_fan_out_and_preserves_alignment() 
     assert result.destinations.rejected_count == 2
     assert result.nearby_by_destination == ((),) * MAX_AREA_DESTINATIONS
     assert facility_provider.search.await_args_list == [
-        call(center=x.coordinates, radius=SearchRadius(1_000), category_codes=()) for x in retained
+        call(place_name=x.name, center=x.coordinates, radius=SearchRadius(1_000), categories=()) for x in retained
     ]
 
 

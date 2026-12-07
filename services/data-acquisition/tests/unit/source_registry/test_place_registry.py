@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 import pytest
 
 from app.modules.source_registry.application.use_cases import (
@@ -36,6 +38,9 @@ from app.modules.source_registry.domain.value_objects import (
     RecordStatus,
     ReferenceUrl,
     VerificationStatus,
+)
+from app.modules.source_registry.infrastructure.persistence.sqlalchemy_source_registry_repository import (
+    SqlAlchemySourceRegistryRepository,
 )
 from tests.unit.source_registry.fakes import FakeEventPublisher, FakeSourceRegistryRepository
 
@@ -234,3 +239,92 @@ async def test_use_cases_register_link_approve_and_enforce_category_types() -> N
     refs = await use_cases.list_source_references(destination_id=dest.id)
     assert len(refs) == 1
     assert refs[0].url.value == "https://example.com/ella"
+
+
+async def test_facility_category_snapshot_pairs_every_destination_with_facility_categories() -> None:
+    """Read-only snapshot: each destination x each facility-type category, destination categories excluded."""
+    repo = FakeSourceRegistryRepository()
+    sigiriya = Destination.create(
+        name=PlaceName("Sigiriya"),
+        gn_identifier="GN-001",
+        coordinates=Coordinates(7.957, 80.7603),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    kandy = Destination.create(
+        name=PlaceName("Kandy"),
+        gn_identifier="GN-002",
+        coordinates=Coordinates(7.2906, 80.6337),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    await repo.add_destination(sigiriya)
+    await repo.add_destination(kandy)
+    repo.category_codes = {
+        "ACCOMMODATION_FACILITIES": (uuid4(), CategoryType.FACILITY),
+        "FOOD_BEVERAGE_FACILITIES": (uuid4(), CategoryType.FACILITY),
+        "HISTORICAL_MONUMENT": (uuid4(), CategoryType.DESTINATION),
+    }
+    use_cases = SourceRegistryUseCases(repo, FakeEventPublisher(), clock=lambda: NOW)
+
+    snapshot = await use_cases.list_facility_category_snapshot()
+
+    assert {(s.destination_name, s.facility_category_name) for s in snapshot} == {
+        ("Kandy", "Accommodation_facilities"),
+        ("Kandy", "Food_beverage_facilities"),
+        ("Sigiriya", "Accommodation_facilities"),
+        ("Sigiriya", "Food_beverage_facilities"),
+    }
+    assert len(snapshot) == 4
+    sigiriya_hotels = [
+        s
+        for s in snapshot
+        if s.destination_name == "Sigiriya" and s.facility_category_name == "Accommodation_facilities"
+    ]
+    assert sigiriya_hotels[0].latitude == 7.957
+    assert sigiriya_hotels[0].longitude == 80.7603
+    assert sigiriya_hotels[0].category_code == "ACCOMMODATION_FACILITIES"
+
+
+async def test_duplicate_link_flush_does_not_poison_session(db_session: AsyncSession) -> None:
+    """A duplicate link translated to InvalidFacilityLink must not poison the outer transaction."""
+    repository = SqlAlchemySourceRegistryRepository(db_session)
+    destination = Destination.create(
+        name=PlaceName("Duplicate Link Destination"),
+        gn_identifier="GN-DUP-LINK",
+        coordinates=Coordinates(7.0, 80.0),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    facility = Facility.create(
+        name=PlaceName("Duplicate Link Facility"),
+        coordinates=Coordinates(7.001, 80.001),
+        category_ids=(),
+        details={},
+        at=NOW,
+    )
+    await repository.add_destination(destination)
+    await repository.add_facility(facility)
+    link = DestinationFacility.create(
+        destination_id=destination.id,
+        facility_id=facility.id,
+        distance_meters=100.0,
+    )
+    await repository.add_destination_facility(link)
+
+    with pytest.raises(InvalidFacilityLink):
+        await repository.add_destination_facility(link)
+
+    # The same session must still be usable for subsequent writes in this transaction.
+    second_facility = Facility.create(
+        name=PlaceName("After Duplicate Facility"),
+        coordinates=Coordinates(7.002, 80.002),
+        category_ids=(),
+        details={},
+        at=NOW,
+    )
+    await repository.add_facility(second_facility)
+    assert await repository.get_facility(second_facility.id)

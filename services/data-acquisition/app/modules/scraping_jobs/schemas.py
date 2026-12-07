@@ -7,11 +7,17 @@ from uuid import UUID
 from platform_kit.http.pagination import CamelModel, PageInfo
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from app.modules.scraping_jobs.domain.entities import ParentExecution, ScrapingJob, ScrapingSchedule
+from app.modules.scraping_jobs.domain.entities import (
+    ParentExecution,
+    ScheduleOccurrence,
+    ScrapingJob,
+    ScrapingSchedule,
+)
 from app.modules.scraping_jobs.domain.value_objects import (
     ParentExecutionStatus,
     RetryPolicy,
     ScheduleFrequency,
+    ScheduleOccurrenceStatus,
     ScrapingJobStatus,
     TriggerType,
 )
@@ -35,20 +41,6 @@ class StartParentExecutionRequest(CamelModel):
     trigger_type: TriggerType
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
-
-
-class DiscoverySource(CamelModel):
-    """One source and category discovered for a parent execution."""
-
-    source_id: UUID
-    source_url: NonBlankString
-    category_id: UUID
-
-
-class DiscoverScrapingJobsRequest(CamelModel):
-    """Snapshot of sources to turn into child scraping jobs."""
-
-    discovery_snapshot: list[DiscoverySource]
 
 
 class ClaimScheduleOccurrenceRequest(CamelModel):
@@ -89,9 +81,15 @@ class ScrapingJobResponse(CamelModel):
 
     id: UUID
     parent_execution_id: UUID
-    source_id: UUID
-    source_url: str
-    category_id: UUID
+    sequence: int
+    destination_id: UUID
+    place_name: str
+    latitude: float
+    longitude: float
+    category_id: UUID | None
+    category_code: str
+    facility_category_name: str
+    radius_meters: int
     status: ScrapingJobStatus
     result_reference: str | None
     retry_policy: RetryPolicyResponse
@@ -103,9 +101,15 @@ class ScrapingJobResponse(CamelModel):
         return cls(
             id=scraping_job.id,
             parent_execution_id=scraping_job.parent_execution_id,
-            source_id=scraping_job.source_id,
-            source_url=scraping_job.source_url.value,
+            sequence=scraping_job.sequence.value,
+            destination_id=scraping_job.destination_id,
+            place_name=scraping_job.place_name,
+            latitude=scraping_job.latitude,
+            longitude=scraping_job.longitude,
             category_id=scraping_job.category_id,
+            category_code=scraping_job.category_code,
+            facility_category_name=scraping_job.facility_category_name,
+            radius_meters=scraping_job.radius_meters,
             status=scraping_job.status,
             result_reference=scraping_job.result_reference,
             retry_policy=RetryPolicyResponse.from_value(scraping_job.retry_policy),
@@ -126,6 +130,13 @@ class ScrapingJobList(CamelModel):
 
     items: list[ScrapingJobResponse]
     page_info: PageInfo
+
+
+class AllScrapingJobsResponse(CamelModel):
+    """Every scraping job in the table, ordered by id."""
+
+    items: list[ScrapingJobResponse]
+    total_count: int
 
 
 class ScrapingScheduleResponse(CamelModel):
@@ -189,4 +200,23 @@ class ParentExecutionResponse(CamelModel):
             succeeded_count=parent.succeeded_count,
             failed_count=parent.failed_count,
             cancelled_count=parent.cancelled_count,
+        )
+
+
+class ScheduleOccurrenceResponse(CamelModel):
+    """One schedule occurrence as returned by the API."""
+
+    id: UUID
+    schedule_id: UUID
+    status: ScheduleOccurrenceStatus
+
+    @classmethod
+    def from_entity(
+        cls,
+        occurrence: ScheduleOccurrence,
+    ) -> "ScheduleOccurrenceResponse":
+        return cls(
+            id=occurrence.id,
+            schedule_id=occurrence.schedule_id,
+            status=occurrence.status,
         )

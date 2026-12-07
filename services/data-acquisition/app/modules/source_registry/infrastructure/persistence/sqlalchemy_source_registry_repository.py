@@ -10,13 +10,14 @@ SourceInUse is raised when a scraping job FK RESTRICT prevents deletion (Integri
 import builtins
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, literal, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.source_registry.application.ports import (
     CategoryRecord,
     DestinationPage,
+    FacilityCategorySnapshotRecord,
     FacilityPage,
     LinkedFacilityRecord,
     SourcePage,
@@ -226,7 +227,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         )
         self.session.add(row)
         try:
-            await self.session.flush()
+            async with self.session.begin_nested():
+                await self.session.flush()
         except IntegrityError as exc:
             raise DuplicateRegistryRecord(f"Facility {facility.name.value!r} already exists") from exc
         if facility.category_ids:
@@ -281,7 +283,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         )
         self.session.add(row)
         try:
-            await self.session.flush()
+            async with self.session.begin_nested():
+                await self.session.flush()
         except IntegrityError as exc:
             raise InvalidFacilityLink("Facility is already linked to this destination") from exc
 
@@ -297,7 +300,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         )
         self.session.add(row)
         try:
-            await self.session.flush()
+            async with self.session.begin_nested():
+                await self.session.flush()
         except IntegrityError as exc:
             raise DuplicateRegistryRecord("Source reference already exists for this record") from exc
         source.created_at, source.updated_at = row.created_at, row.updated_at
@@ -501,4 +505,87 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
                 updated_at=row.updated_at,
             )
             for row in rows
+        ]
+
+    async def get_discovery_snapshot(
+        self,
+    ) -> builtins.list[tuple[UUID, str, UUID, str]]:
+        """
+        Distinct (destination x facility category) pairs reachable through the link tables:
+        destination -> linked facilities -> each facility's facility-type categories.
+
+        Returns tuples of (destination_id, destination_name, facility_category_id, facility_category_name),
+        ordered by destination name then category name.
+        """
+        stmt = (
+            select(
+                DestinationModel.id,
+                DestinationModel.name,
+                CategoryModel.id,
+                CategoryModel.name,
+            )
+            .select_from(DestinationModel)
+            .join(DestinationFacilityModel, DestinationFacilityModel.destination_id == DestinationModel.id)
+            .join(facility_categories, facility_categories.c.facility_id == DestinationFacilityModel.facility_id)
+            .join(CategoryModel, CategoryModel.id == facility_categories.c.category_id)
+            .where(
+                CategoryModel.type == CategoryType.FACILITY.value,
+                CategoryModel.is_active.is_(True),
+            )
+            .distinct()
+            .order_by(DestinationModel.name, CategoryModel.name)
+        )
+        rows = (await self.session.execute(stmt)).all()
+        return [
+            (destination_id, destination_name, category_id, category_name)
+            for destination_id, destination_name, category_id, category_name in rows
+        ]
+
+    async def list_facility_category_snapshot(
+        self,
+    ) -> builtins.list[FacilityCategorySnapshotRecord]:
+        """
+        Read-only snapshot: every destination crossed with every facility-type category.
+
+        Pairs each destination with each category whose type is 'facility'; destination-type
+        categories are ignored. Ordered by destination name then category name.
+        """
+        stmt = (
+            select(
+                DestinationModel.id,
+                DestinationModel.name,
+                DestinationModel.latitude,
+                DestinationModel.longitude,
+                CategoryModel.id,
+                CategoryModel.name,
+                CategoryModel.code,
+            )
+            .select_from(DestinationModel)
+            .join(CategoryModel, literal(True))
+            .where(
+                CategoryModel.type == CategoryType.FACILITY.value,
+                CategoryModel.is_active.is_(True),
+            )
+            .order_by(DestinationModel.name, CategoryModel.name)
+        )
+        rows = (await self.session.execute(stmt)).all()
+        return [
+            FacilityCategorySnapshotRecord(
+                destination_id=destination_id,
+                destination_name=destination_name,
+                latitude=latitude,
+                longitude=longitude,
+                facility_category_id=category_id,
+                facility_category_name=category_name,
+                category_code=category_code,
+            )
+            for (
+                destination_id,
+                destination_name,
+                latitude,
+                longitude,
+                category_id,
+                category_name,
+                category_code,
+            ) in rows
         ]
