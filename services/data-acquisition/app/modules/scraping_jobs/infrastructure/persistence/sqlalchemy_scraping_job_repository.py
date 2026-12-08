@@ -26,6 +26,7 @@ from app.modules.scraping_jobs.domain.entities import (
 from app.modules.scraping_jobs.domain.exceptions import (
     ParentExecutionNotFound,
     ScheduleOccurrenceAlreadyClaimed,
+    ScheduleOccurrenceNotFound,
     ScrapingJobNotFound,
     ScrapingScheduleNotFound,
 )
@@ -135,6 +136,31 @@ class SqlAlchemyScrapingJobRepository(_SqlAlchemyRepository, ScrapingJobReposito
         )
         return [self._to_entity(row) for row in rows]
 
+    async def list_retries_due(self, *, at: datetime) -> list[ScrapingJob]:
+        latest_attempt = (
+            select(
+                JobAttemptModel.scraping_job_id,
+                func.max(JobAttemptModel.attempt_number).label("attempt_number"),
+            )
+            .group_by(JobAttemptModel.scraping_job_id)
+            .subquery()
+        )
+        rows = await self.session.scalars(
+            select(ScrapingJobModel)
+            .join(latest_attempt, latest_attempt.c.scraping_job_id == ScrapingJobModel.id)
+            .join(
+                JobAttemptModel,
+                (JobAttemptModel.scraping_job_id == ScrapingJobModel.id)
+                & (JobAttemptModel.attempt_number == latest_attempt.c.attempt_number),
+            )
+            .where(
+                ScrapingJobModel.status == ScrapingJobStatus.RETRYABLE_FAILURE.value,
+                JobAttemptModel.next_retry_at <= at,
+            )
+            .order_by(ScrapingJobModel.updated_at, ScrapingJobModel.id)
+        )
+        return [self._to_entity(row) for row in rows]
+
     async def update(self, scraping_job: ScrapingJob) -> None:
         row = await self.session.get(ScrapingJobModel, scraping_job.id)
         if row is None:
@@ -220,6 +246,10 @@ class SqlAlchemyScrapingScheduleRepository(_SqlAlchemyRepository, ScrapingSchedu
             raise ScrapingScheduleNotFound()
         return self._to_entity(row)
 
+    async def list_all(self) -> list[ScrapingSchedule]:
+        rows = await self.session.scalars(select(ScrapingScheduleModel).order_by(ScrapingScheduleModel.id.asc()))
+        return [self._to_entity(row) for row in rows]
+
     async def update(self, schedule: ScrapingSchedule) -> None:
         row = await self.session.get(ScrapingScheduleModel, schedule.id)
         if row is None:
@@ -256,6 +286,7 @@ class SqlAlchemyScrapingScheduleRepository(_SqlAlchemyRepository, ScrapingSchedu
             frequency=schedule.frequency.value,
             interval_days=schedule.interval_days,
             next_run_at=schedule.next_run_at,
+            gn_identifiers=list(schedule.gn_identifiers),
             is_enabled=schedule.is_enabled,
             is_deleted=schedule.is_deleted,
             created_at=schedule.created_at,
@@ -271,6 +302,7 @@ class SqlAlchemyScrapingScheduleRepository(_SqlAlchemyRepository, ScrapingSchedu
             frequency=ScheduleFrequency(row.frequency),
             interval_days=row.interval_days,
             next_run_at=row.next_run_at,
+            gn_identifiers=tuple(row.gn_identifiers or ()),
             is_enabled=row.is_enabled,
             is_deleted=row.is_deleted,
             created_at=row.created_at,
@@ -291,6 +323,10 @@ class SqlAlchemyParentExecutionRepository(_SqlAlchemyRepository, ParentExecution
             raise ParentExecutionNotFound()
         return self._to_entity(row)
 
+    async def list_all(self) -> list[ParentExecution]:
+        rows = await self.session.scalars(select(ParentExecutionModel).order_by(ParentExecutionModel.id.asc()))
+        return [self._to_entity(row) for row in rows]
+
     async def update(self, parent: ParentExecution) -> None:
         row = await self.session.get(ParentExecutionModel, parent.id)
         if row is None:
@@ -299,6 +335,7 @@ class SqlAlchemyParentExecutionRepository(_SqlAlchemyRepository, ParentExecution
         row.status = parent.status.value
         row.schedule_id = parent.schedule_id
         row.occurrence_id = parent.occurrence_id
+        row.gn_identifiers = list(parent.gn_identifiers)
         row.discovery_completed = parent.discovery_completed
         row.started_at = parent.started_at
         row.completed_at = parent.completed_at
@@ -318,6 +355,7 @@ class SqlAlchemyParentExecutionRepository(_SqlAlchemyRepository, ParentExecution
             status=parent.status.value,
             schedule_id=parent.schedule_id,
             occurrence_id=parent.occurrence_id,
+            gn_identifiers=tuple(parent.gn_identifiers),
             discovery_completed=parent.discovery_completed,
             created_at=parent.created_at,
             started_at=parent.started_at,
@@ -337,6 +375,7 @@ class SqlAlchemyParentExecutionRepository(_SqlAlchemyRepository, ParentExecution
             status=ParentExecutionStatus(row.status),
             schedule_id=row.schedule_id,
             occurrence_id=row.occurrence_id,
+            gn_identifiers=tuple(row.gn_identifiers or ()),
             discovery_completed=row.discovery_completed,
             created_at=row.created_at,
             started_at=row.started_at,
@@ -415,8 +454,12 @@ class SqlAlchemyScheduleOccurrenceRepository(_SqlAlchemyRepository, ScheduleOccu
     async def get(self, occurrence_id: UUID) -> ScheduleOccurrence:
         row = await self.session.get(ScheduleOccurrenceModel, occurrence_id, populate_existing=True)
         if row is None:
-            raise KeyError(f"Schedule occurrence {occurrence_id} not found")
+            raise ScheduleOccurrenceNotFound()
         return self._to_entity(row)
+
+    async def list_all(self) -> list[ScheduleOccurrence]:
+        rows = await self.session.scalars(select(ScheduleOccurrenceModel).order_by(ScheduleOccurrenceModel.id.asc()))
+        return [self._to_entity(row) for row in rows]
 
     async def get_by_key(
         self,
@@ -432,10 +475,21 @@ class SqlAlchemyScheduleOccurrenceRepository(_SqlAlchemyRepository, ScheduleOccu
         )
         return None if row is None else self._to_entity(row)
 
+    async def list_due(self, *, at: datetime) -> list[ScheduleOccurrence]:
+        rows = await self.session.scalars(
+            select(ScheduleOccurrenceModel)
+            .where(
+                ScheduleOccurrenceModel.status == ScheduleOccurrenceStatus.PENDING.value,
+                ScheduleOccurrenceModel.due_at <= at,
+            )
+            .order_by(ScheduleOccurrenceModel.due_at, ScheduleOccurrenceModel.id)
+        )
+        return [self._to_entity(row) for row in rows]
+
     async def update(self, occurrence: ScheduleOccurrence) -> None:
         row = await self.session.get(ScheduleOccurrenceModel, occurrence.id)
         if row is None:
-            raise KeyError(f"Schedule occurrence {occurrence.id} not found")
+            raise ScheduleOccurrenceNotFound()
         row.schedule_id = occurrence.schedule_id
         row.occurrence_key = occurrence.occurrence_key.value
         row.due_at = occurrence.due_at

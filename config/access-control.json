@@ -122,6 +122,7 @@
         "data-acquisition": [
           "getScrapingJob",
           "listAllScrapingJobs",
+          "listScrapingJobAttempts",
           "listScrapingJobsByParentExecution",
           "beginScrapingJob",
           "recordScrapingResult",
@@ -130,15 +131,30 @@
           "failScrapingJob",
           "cancelScrapingJob",
           "createScrapingSchedule",
+          "getScrapingSchedule",
+          "listAllScrapingSchedules",
           "enableScrapingSchedule",
           "disableScrapingSchedule",
           "deleteScrapingSchedule",
           "startParentExecution",
+          "getParentExecution",
+          "listAllParentExecutions",
           "discoverAndCreateScrapingJobs",
           "createScheduleOccurrence",
+          "getScheduleOccurrence",
+          "listAllScheduleOccurrences",
           "claimScheduleOccurrence",
           "executeParentExecution",
           "reconcileParentExecution"
+        ]
+      }
+    },
+    "dataAcquisitionScrapingJobsAdmin": {
+      "name": "Data Acquisition: scraping jobs administration",
+      "description": "Administrator-only manual triggers for scraping schedules.",
+      "endpoints": {
+        "data-acquisition": [
+          "runScrapingScheduleNow"
         ]
       }
     }
@@ -161,7 +177,8 @@
       "dataAcquisitionSourceRegistry",
       "dataAcquisitionDiscovery",
       "dataAcquisitionPlaceRegistry",
-      "dataAcquisitionScrapingJobs"
+      "dataAcquisitionScrapingJobs",
+      "dataAcquisitionScrapingJobsAdmin"
     ]
   }
 }

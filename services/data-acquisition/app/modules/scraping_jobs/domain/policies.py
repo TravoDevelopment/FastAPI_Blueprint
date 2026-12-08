@@ -140,6 +140,16 @@ def ensure_schedule_can_delete(schedule: "ScrapingSchedule") -> None:
         raise InvalidScrapingScheduleState("Schedule is already deleted")
 
 
+def ensure_schedule_can_run_now(schedule: "ScrapingSchedule") -> None:
+    if schedule.is_deleted:
+        raise InvalidScrapingScheduleState("Deleted schedules cannot be run")
+
+
+def ensure_schedule_can_advance(schedule: "ScrapingSchedule") -> None:
+    if schedule.is_deleted:
+        raise InvalidScrapingScheduleState("Deleted schedules cannot advance")
+
+
 def ensure_attempt_can_succeed(attempt: "JobAttempt") -> None:
     if attempt.status is not JobAttemptStatus.RUNNING:
         raise InvalidAttemptState("Only running attempts can succeed")

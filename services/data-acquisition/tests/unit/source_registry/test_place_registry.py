@@ -1,9 +1,8 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.source_registry.application.use_cases import (
     AddSourceReferenceCommand,

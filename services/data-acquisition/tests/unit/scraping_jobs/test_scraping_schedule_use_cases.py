@@ -33,6 +33,7 @@ async def test_create_occurrence_persists_pending_occurrence_for_next_run(
         frequency=ScheduleFrequency.WEEKLY,
         interval_days=7,
         next_run_at=DUE_AT,
+        is_enabled=True,
     )
     schedule_repository.get.return_value = schedule
     use_cases = ScrapingScheduleUseCases(

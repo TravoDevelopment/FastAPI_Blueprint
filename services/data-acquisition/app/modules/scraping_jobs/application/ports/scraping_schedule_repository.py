@@ -23,5 +23,9 @@ class ScrapingScheduleRepository(ABC):
         """Saves state changes on an existing schedule."""
 
     @abstractmethod
+    async def list_all(self) -> list[ScrapingSchedule]:
+        """Lists every schedule, ordered by id."""
+
+    @abstractmethod
     async def list_enabled_due(self, *, at: datetime) -> list[ScrapingSchedule]:
         """Lists enabled schedules whose next-run time has arrived."""

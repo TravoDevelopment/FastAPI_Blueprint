@@ -5,15 +5,19 @@ import {
   type Category,
   categoryListSchema,
   type CategoryType,
-  type DestinationList,
   destinationFacilityListSchema,
+  type DestinationList,
   destinationListSchema,
   type FacilityList,
   facilityListSchema,
   type GnSuggestion,
   gnSuggestionListSchema,
   type LinkedFacility,
+  type ParentExecution,
+  parentExecutionListSchema,
   type RecordStatus,
+  type ScrapingSchedule,
+  scrapingScheduleListSchema,
 } from "../../models/travel";
 
 export const useCategories = (type?: CategoryType) => {
@@ -136,6 +140,36 @@ export const useGnSuggestions = (query: string) => {
         },
       );
       return gnSuggestionListSchema.parse(response.data).results;
+    },
+  });
+};
+
+export const useScrapingSchedules = () => {
+  return useQuery({
+    queryKey: ["scraping-schedules"],
+    queryFn: async (): Promise<ScrapingSchedule[]> => {
+      const response = await dataAcquisitionClient.get(
+        "/v1/scraping-schedules/",
+      );
+      return scrapingScheduleListSchema.parse(response.data).items;
+    },
+  });
+};
+
+export const useParentExecutions = () => {
+  return useQuery({
+    queryKey: ["parent-executions"],
+    queryFn: async (): Promise<ParentExecution[]> => {
+      const response = await dataAcquisitionClient.get(
+        "/v1/parent-executions/",
+      );
+      return parentExecutionListSchema.parse(response.data).items;
+    },
+    refetchInterval: (query) => {
+      const active = query.state.data?.some(
+        (item) => item.status === "discovering" || item.status === "running",
+      );
+      return active ? 5000 : false;
     },
   });
 };

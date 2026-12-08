@@ -136,7 +136,9 @@ async def test_discover_and_create_jobs_from_database_empty_snapshot(
     assert parent.total_count == 0
 
 
-async def test_reconcile_summary_with_no_children_succeeds() -> None:
+async def test_reconcile_summary_with_no_children_succeeds(
+    repositories: tuple[AsyncMock, AsyncMock, AsyncMock, AsyncMock, AsyncMock],
+) -> None:
     parent_repository, job_repository, occurrence_repository, events, snapshot_repository = repositories
     parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, at=NOW)
     parent.discovery_completed = True

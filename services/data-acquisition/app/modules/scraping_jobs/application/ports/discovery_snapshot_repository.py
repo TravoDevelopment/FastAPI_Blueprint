@@ -10,5 +10,9 @@ class DiscoverySnapshotRepository(ABC):
     """Reads (destination x facility category) pairs from the backend database."""
 
     @abstractmethod
-    async def get_discovery_snapshot(self) -> Sequence[DiscoverySnapshotItem]:
-        """Returns every destination crossed with every active facility-type category."""
+    async def get_discovery_snapshot(
+        self,
+        *,
+        gn_identifiers: Sequence[str] | None = None,
+    ) -> Sequence[DiscoverySnapshotItem]:
+        """Returns destinations (optionally filtered by GN area) crossed with active facility categories."""

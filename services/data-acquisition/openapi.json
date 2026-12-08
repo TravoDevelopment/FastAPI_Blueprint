@@ -1,6 +1,94 @@
 {
   "components": {
     "schemas": {
+      "AllParentExecutionsResponse": {
+        "description": "Every parent execution, ordered by id.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ParentExecutionResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "totalCount": {
+            "title": "Totalcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "AllParentExecutionsResponse",
+        "type": "object"
+      },
+      "AllScheduleOccurrencesResponse": {
+        "description": "Every schedule occurrence, ordered by id.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleOccurrenceResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "totalCount": {
+            "title": "Totalcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "AllScheduleOccurrencesResponse",
+        "type": "object"
+      },
+      "AllScrapingJobsResponse": {
+        "description": "Every scraping job in the table, ordered by id.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScrapingJobResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "totalCount": {
+            "title": "Totalcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "AllScrapingJobsResponse",
+        "type": "object"
+      },
+      "AllScrapingSchedulesResponse": {
+        "description": "Every scraping schedule, ordered by id.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScrapingScheduleResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "totalCount": {
+            "title": "Totalcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "AllScrapingSchedulesResponse",
+        "type": "object"
+      },
       "AreaDiscoveryRequest": {
         "properties": {
           "destinationCategoryCodes": {
@@ -831,6 +919,50 @@
         "title": "FailScrapingJobRequest",
         "type": "object"
       },
+      "GNSuggestionListResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/GNSuggestionResponse"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "GNSuggestionListResponse",
+        "type": "object"
+      },
+      "GNSuggestionResponse": {
+        "properties": {
+          "district": {
+            "title": "District",
+            "type": "string"
+          },
+          "dsd": {
+            "title": "Dsd",
+            "type": "string"
+          },
+          "gnIdentifier": {
+            "title": "Gnidentifier",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gnIdentifier",
+          "name",
+          "dsd",
+          "district"
+        ],
+        "title": "GNSuggestionResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -843,6 +975,109 @@
         },
         "title": "HTTPValidationError",
         "type": "object"
+      },
+      "JobAttemptPhase": {
+        "enum": [
+          "scraper",
+          "review"
+        ],
+        "title": "JobAttemptPhase",
+        "type": "string"
+      },
+      "JobAttemptResponse": {
+        "description": "One attempt recorded for a scraping job.",
+        "properties": {
+          "attemptNumber": {
+            "title": "Attemptnumber",
+            "type": "integer"
+          },
+          "errorCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errorcode"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nextRetryAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextretryat"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/JobAttemptPhase"
+          },
+          "scrapingJobId": {
+            "format": "uuid",
+            "title": "Scrapingjobid",
+            "type": "string"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobAttemptStatus"
+          }
+        },
+        "required": [
+          "id",
+          "scrapingJobId",
+          "phase",
+          "attemptNumber",
+          "status",
+          "startedAt",
+          "finishedAt",
+          "nextRetryAt",
+          "errorCode"
+        ],
+        "title": "JobAttemptResponse",
+        "type": "object"
+      },
+      "JobAttemptStatus": {
+        "enum": [
+          "running",
+          "succeeded",
+          "retryable_failure",
+          "permanent_failure"
+        ],
+        "title": "JobAttemptStatus",
+        "type": "string"
       },
       "LinkFacilityRequest": {
         "properties": {
@@ -1109,10 +1344,43 @@
       "ScheduleOccurrenceResponse": {
         "description": "One schedule occurrence as returned by the API.",
         "properties": {
+          "createdAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          },
+          "dueAt": {
+            "format": "date-time",
+            "title": "Dueat",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "occurrenceKey": {
+            "title": "Occurrencekey",
+            "type": "string"
+          },
+          "parentExecutionId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parentexecutionid"
           },
           "scheduleId": {
             "format": "uuid",
@@ -1126,7 +1394,11 @@
         "required": [
           "id",
           "scheduleId",
-          "status"
+          "occurrenceKey",
+          "dueAt",
+          "status",
+          "parentExecutionId",
+          "createdAt"
         ],
         "title": "ScheduleOccurrenceResponse",
         "type": "object"
@@ -1141,6 +1413,28 @@
         ],
         "title": "ScheduleOccurrenceStatus",
         "type": "string"
+      },
+      "ScrapingJobAttemptsResponse": {
+        "description": "Every attempt recorded for one scraping job.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobAttemptResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "totalCount": {
+            "title": "Totalcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "ScrapingJobAttemptsResponse",
+        "type": "object"
       },
       "ScrapingJobList": {
         "description": "One page of child jobs and its pagination metadata.",
@@ -1166,10 +1460,21 @@
       "ScrapingJobResponse": {
         "description": "One child scraping job as returned by the API.",
         "properties": {
-          "categoryId": {
-            "format": "uuid",
-            "title": "Categoryid",
+          "categoryCode": {
+            "title": "Categorycode",
             "type": "string"
+          },
+          "categoryId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoryid"
           },
           "createdAt": {
             "anyOf": [
@@ -1197,6 +1502,14 @@
             "title": "Id",
             "type": "string"
           },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
           "parentExecutionId": {
             "format": "uuid",
             "title": "Parentexecutionid",
@@ -1205,6 +1518,10 @@
           "placeName": {
             "title": "Placename",
             "type": "string"
+          },
+          "radiusMeters": {
+            "title": "Radiusmeters",
+            "type": "integer"
           },
           "resultReference": {
             "anyOf": [
@@ -1219,6 +1536,10 @@
           },
           "retryPolicy": {
             "$ref": "#/components/schemas/RetryPolicyResponse"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
           },
           "status": {
             "$ref": "#/components/schemas/ScrapingJobStatus"
@@ -1239,10 +1560,15 @@
         "required": [
           "id",
           "parentExecutionId",
+          "sequence",
           "destinationId",
           "placeName",
+          "latitude",
+          "longitude",
           "categoryId",
+          "categoryCode",
           "facilityCategoryName",
+          "radiusMeters",
           "status",
           "resultReference",
           "retryPolicy",
@@ -1929,7 +2255,93 @@
         ]
       }
     },
+    "/v1/discovery/gn-divisions": {
+      "get": {
+        "description": "Suggest Sri Lanka GN divisions matching a name or code.",
+        "operationId": "searchGnDivisions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GNSuggestionListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search GN Divisions",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/v1/parent-executions/": {
+      "get": {
+        "operationId": "listAllParentExecutions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllParentExecutionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List every parent execution",
+        "tags": [
+          "scraping-jobs"
+        ]
+      },
       "post": {
         "operationId": "startParentExecution",
         "requestBody": {
@@ -1970,6 +2382,56 @@
           }
         ],
         "summary": "Start a manual or scheduled parent execution",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
+    "/v1/parent-executions/{parent_execution_id}": {
+      "get": {
+        "operationId": "getParentExecution",
+        "parameters": [
+          {
+            "description": "Parent execution identifier",
+            "in": "path",
+            "name": "parent_execution_id",
+            "required": true,
+            "schema": {
+              "description": "Parent execution identifier",
+              "format": "uuid",
+              "title": "Parent Execution Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentExecutionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get a parent execution",
         "tags": [
           "scraping-jobs"
         ]
@@ -2100,6 +2562,56 @@
         ]
       }
     },
+    "/v1/parent-executions/{parent_execution_id}:execute": {
+      "post": {
+        "operationId": "executeParentExecution",
+        "parameters": [
+          {
+            "description": "Parent execution identifier",
+            "in": "path",
+            "name": "parent_execution_id",
+            "required": true,
+            "schema": {
+              "description": "Parent execution identifier",
+              "format": "uuid",
+              "title": "Parent Execution Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentExecutionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Execute child jobs sequentially via facility discovery",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
     "/v1/parent-executions/{parent_execution_id}:reconcile": {
       "post": {
         "operationId": "reconcileParentExecution",
@@ -2145,6 +2657,82 @@
           }
         ],
         "summary": "Recompute a parent execution summary from its child jobs",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
+    "/v1/schedule-occurrences/": {
+      "get": {
+        "operationId": "listAllScheduleOccurrences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllScheduleOccurrencesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List every schedule occurrence",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
+    "/v1/schedule-occurrences/{occurrence_id}": {
+      "get": {
+        "operationId": "getScheduleOccurrence",
+        "parameters": [
+          {
+            "description": "Schedule occurrence identifier",
+            "in": "path",
+            "name": "occurrence_id",
+            "required": true,
+            "schema": {
+              "description": "Schedule occurrence identifier",
+              "format": "uuid",
+              "title": "Occurrence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleOccurrenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get a schedule occurrence",
         "tags": [
           "scraping-jobs"
         ]
@@ -2210,6 +2798,32 @@
         ]
       }
     },
+    "/v1/scraping-jobs/": {
+      "get": {
+        "operationId": "listAllScrapingJobs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllScrapingJobsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List every scraping job",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
     "/v1/scraping-jobs/{scraping_job_id}": {
       "get": {
         "operationId": "getScrapingJob",
@@ -2255,6 +2869,56 @@
           }
         ],
         "summary": "Get a scraping job",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
+    "/v1/scraping-jobs/{scraping_job_id}/attempts": {
+      "get": {
+        "operationId": "listScrapingJobAttempts",
+        "parameters": [
+          {
+            "description": "Scraping job identifier",
+            "in": "path",
+            "name": "scraping_job_id",
+            "required": true,
+            "schema": {
+              "description": "Scraping job identifier",
+              "format": "uuid",
+              "title": "Scraping Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapingJobAttemptsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List attempts recorded for a scraping job",
         "tags": [
           "scraping-jobs"
         ]
@@ -2404,7 +3068,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Begin scraping a queued job",
+        "summary": "Begin scraping a queued job after earlier sibling jobs finish",
         "tags": [
           "scraping-jobs"
         ]
@@ -2581,6 +3245,30 @@
       }
     },
     "/v1/scraping-schedules/": {
+      "get": {
+        "operationId": "listAllScrapingSchedules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllScrapingSchedulesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List every scraping schedule",
+        "tags": [
+          "scraping-jobs"
+        ]
+      },
       "post": {
         "operationId": "createScrapingSchedule",
         "requestBody": {
@@ -2664,6 +3352,54 @@
           }
         ],
         "summary": "Soft-delete a scraping schedule",
+        "tags": [
+          "scraping-jobs"
+        ]
+      },
+      "get": {
+        "operationId": "getScrapingSchedule",
+        "parameters": [
+          {
+            "description": "Scraping schedule identifier",
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "description": "Scraping schedule identifier",
+              "format": "uuid",
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapingScheduleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get a scraping schedule",
         "tags": [
           "scraping-jobs"
         ]
@@ -2814,6 +3550,56 @@
           }
         ],
         "summary": "Enable a scraping schedule",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
+    "/v1/scraping-schedules/{schedule_id}:run-now": {
+      "post": {
+        "operationId": "runScrapingScheduleNow",
+        "parameters": [
+          {
+            "description": "Scraping schedule identifier",
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "description": "Scraping schedule identifier",
+              "format": "uuid",
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentExecutionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run a scraping schedule now asynchronously (admin)",
         "tags": [
           "scraping-jobs"
         ]

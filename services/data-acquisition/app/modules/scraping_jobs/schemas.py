@@ -8,12 +8,15 @@ from platform_kit.http.pagination import CamelModel, PageInfo
 from pydantic import AwareDatetime, Field, StringConstraints
 
 from app.modules.scraping_jobs.domain.entities import (
+    JobAttempt,
     ParentExecution,
     ScheduleOccurrence,
     ScrapingJob,
     ScrapingSchedule,
 )
 from app.modules.scraping_jobs.domain.value_objects import (
+    JobAttemptPhase,
+    JobAttemptStatus,
     ParentExecutionStatus,
     RetryPolicy,
     ScheduleFrequency,
@@ -33,6 +36,7 @@ class CreateScrapingScheduleRequest(CamelModel):
     next_run_at: AwareDatetime
     frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY
     interval_days: int = Field(default=7, ge=1)
+    gn_identifiers: list[NonBlankString] = Field(default_factory=list)
 
 
 class StartParentExecutionRequest(CamelModel):
@@ -41,6 +45,7 @@ class StartParentExecutionRequest(CamelModel):
     trigger_type: TriggerType
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
+    gn_identifiers: list[NonBlankString] = Field(default_factory=list)
 
 
 class ClaimScheduleOccurrenceRequest(CamelModel):
@@ -147,6 +152,7 @@ class ScrapingScheduleResponse(CamelModel):
     frequency: ScheduleFrequency
     interval_days: int
     next_run_at: datetime
+    gn_identifiers: list[str]
     is_enabled: bool
     is_deleted: bool
     created_at: datetime | None
@@ -160,11 +166,19 @@ class ScrapingScheduleResponse(CamelModel):
             frequency=schedule.frequency,
             interval_days=schedule.interval_days,
             next_run_at=schedule.next_run_at,
+            gn_identifiers=list(schedule.gn_identifiers),
             is_enabled=schedule.is_enabled,
             is_deleted=schedule.is_deleted,
             created_at=schedule.created_at,
             updated_at=schedule.updated_at,
         )
+
+
+class AllScrapingSchedulesResponse(CamelModel):
+    """Every scraping schedule, ordered by id."""
+
+    items: list[ScrapingScheduleResponse]
+    total_count: int
 
 
 class ParentExecutionResponse(CamelModel):
@@ -175,6 +189,7 @@ class ParentExecutionResponse(CamelModel):
     status: ParentExecutionStatus
     schedule_id: UUID | None
     occurrence_id: UUID | None
+    gn_identifiers: list[str]
     discovery_completed: bool
     created_at: datetime | None
     started_at: datetime | None
@@ -192,6 +207,7 @@ class ParentExecutionResponse(CamelModel):
             status=parent.status,
             schedule_id=parent.schedule_id,
             occurrence_id=parent.occurrence_id,
+            gn_identifiers=list(parent.gn_identifiers),
             discovery_completed=parent.discovery_completed,
             created_at=parent.created_at,
             started_at=parent.started_at,
@@ -203,12 +219,23 @@ class ParentExecutionResponse(CamelModel):
         )
 
 
+class AllParentExecutionsResponse(CamelModel):
+    """Every parent execution, ordered by id."""
+
+    items: list[ParentExecutionResponse]
+    total_count: int
+
+
 class ScheduleOccurrenceResponse(CamelModel):
     """One schedule occurrence as returned by the API."""
 
     id: UUID
     schedule_id: UUID
+    occurrence_key: str
+    due_at: datetime
     status: ScheduleOccurrenceStatus
+    parent_execution_id: UUID | None
+    created_at: datetime | None
 
     @classmethod
     def from_entity(
@@ -218,5 +245,51 @@ class ScheduleOccurrenceResponse(CamelModel):
         return cls(
             id=occurrence.id,
             schedule_id=occurrence.schedule_id,
+            occurrence_key=occurrence.occurrence_key.value,
+            due_at=occurrence.due_at,
             status=occurrence.status,
+            parent_execution_id=occurrence.parent_execution_id,
+            created_at=occurrence.created_at,
         )
+
+
+class AllScheduleOccurrencesResponse(CamelModel):
+    """Every schedule occurrence, ordered by id."""
+
+    items: list[ScheduleOccurrenceResponse]
+    total_count: int
+
+
+class JobAttemptResponse(CamelModel):
+    """One attempt recorded for a scraping job."""
+
+    id: UUID
+    scraping_job_id: UUID
+    phase: JobAttemptPhase
+    attempt_number: int
+    status: JobAttemptStatus
+    started_at: datetime | None
+    finished_at: datetime | None
+    next_retry_at: datetime | None
+    error_code: str | None
+
+    @classmethod
+    def from_entity(cls, attempt: JobAttempt) -> "JobAttemptResponse":
+        return cls(
+            id=attempt.id,
+            scraping_job_id=attempt.scraping_job_id,
+            phase=attempt.phase,
+            attempt_number=attempt.attempt_number,
+            status=attempt.status,
+            started_at=attempt.started_at,
+            finished_at=attempt.finished_at,
+            next_retry_at=attempt.next_retry_at,
+            error_code=attempt.error_code,
+        )
+
+
+class ScrapingJobAttemptsResponse(CamelModel):
+    """Every attempt recorded for one scraping job."""
+
+    items: list[JobAttemptResponse]
+    total_count: int

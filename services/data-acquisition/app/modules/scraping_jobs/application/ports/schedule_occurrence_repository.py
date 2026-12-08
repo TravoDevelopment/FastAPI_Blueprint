@@ -1,6 +1,7 @@
 """Persistence port for schedule occurrences."""
 
 from abc import ABC, abstractmethod
+from datetime import datetime
 from uuid import UUID
 
 from app.modules.scraping_jobs.domain.entities import ScheduleOccurrence
@@ -26,6 +27,14 @@ class ScheduleOccurrenceRepository(ABC):
         occurrence_key: OccurrenceKey,
     ) -> ScheduleOccurrence | None:
         """Finds an occurrence by its schedule and occurrence key."""
+
+    @abstractmethod
+    async def list_all(self) -> list[ScheduleOccurrence]:
+        """Lists every schedule occurrence, ordered by id."""
+
+    @abstractmethod
+    async def list_due(self, *, at: datetime) -> list[ScheduleOccurrence]:
+        """Lists pending occurrences whose due time has arrived."""
 
     @abstractmethod
     async def update(self, occurrence: ScheduleOccurrence) -> None:

@@ -25,6 +25,9 @@ class Settings(ServiceSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_STORAGE_URI: str = "memory://"
 
+    # --- Background worker (ARQ on Redis): due schedules, occurrences and retries ---
+    REDIS_URL: str | None = None
+
     # --- Business configuration ---
     LLM_API_KEY: SecretStr | None = None
     LLM_BASE_URL: str = "https://api.openai.com/v1"

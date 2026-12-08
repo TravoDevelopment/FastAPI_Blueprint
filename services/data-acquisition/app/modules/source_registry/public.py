@@ -6,6 +6,7 @@ from here, never from application/ or infrastructure/. Other SERVICES never impo
 call `/v1/sources` over HTTP.
 """
 
+from app.modules.source_registry.application.ports import FacilityCategorySnapshotRecord
 from app.modules.source_registry.application.use_cases import (
     AddSourceReferenceCommand,
     LinkFacilityCommand,
@@ -22,7 +23,6 @@ from app.modules.source_registry.domain.entities import (
     Facility,
     SourceReference,
 )
-from app.modules.source_registry.application.ports import FacilityCategorySnapshotRecord
 from app.modules.source_registry.domain.exceptions import InvalidCategoryAssignment
 from app.modules.source_registry.domain.value_objects import CategoryType
 

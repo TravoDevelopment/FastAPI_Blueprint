@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import {
-  MapPin,
-  Check,
   Building2,
-  Play,
+  CalendarClock,
+  Check,
   ChevronRight,
+  MapPin,
+  Play,
 } from "lucide-react";
 
 function StatCard({
@@ -28,7 +29,9 @@ function StatCard({
   };
   return (
     <div className="bg-white rounded-xl shadow border border-brand-200/50 p-5">
-      <div className={`w-10 h-10 rounded-lg flex items-center justify-center mb-3 ${bgColors[color]}`}>
+      <div
+        className={`w-10 h-10 rounded-lg flex items-center justify-center mb-3 ${bgColors[color]}`}
+      >
         <Icon size={18} />
       </div>
       <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">
@@ -101,6 +104,13 @@ const quickActions = [
     icon: Building2,
     color: "purple" as const,
   },
+  {
+    to: "/schedules",
+    label: "Run schedules",
+    description: "Review and trigger collection schedules",
+    icon: CalendarClock,
+    color: "blue" as const,
+  },
 ];
 
 export function Dashboard() {
@@ -110,7 +120,7 @@ export function Dashboard() {
         <div>
           <h1 className="text-3xl font-bold text-brand-600">Dashboard</h1>
           <p className="text-gray-700 mt-1">
-            Here's what's happening across your travel data.
+            Here&apos;s what&apos;s happening across your travel data.
           </p>
         </div>
         <span className="text-xs font-bold uppercase tracking-wider text-brand-400 bg-brand-400/10 px-3 py-1.5 rounded-full">
@@ -150,9 +160,7 @@ export function Dashboard() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-12">
-        <section
-          className="md:col-span-7 bg-white rounded-xl shadow border border-brand-200/50 p-6"
-        >
+        <section className="md:col-span-7 bg-white rounded-xl shadow border border-brand-200/50 p-6">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h3 className="text-lg font-bold text-brand-600">
@@ -191,19 +199,17 @@ export function Dashboard() {
           </div>
         </section>
 
-        <section
-          className="md:col-span-5 bg-white rounded-xl shadow border border-brand-200/50 p-6"
-        >
+        <section className="md:col-span-5 bg-white rounded-xl shadow border border-brand-200/50 p-6">
           <h3 className="text-lg font-bold text-brand-600 mb-6">
             Quick actions
           </h3>
           <div className="space-y-3">
             {quickActions.map((action) => (
               <Link key={action.label} to={action.to} className="block">
-                <button
-                  className="w-full flex items-center gap-3 px-4 py-3.5 text-left rounded-lg border border-brand-200/50 bg-white hover:bg-brand-50 transition-colors"
-                >
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${action.color === "blue" ? "bg-brand-400/10 text-brand-400" : "bg-purple-100 text-purple-600"}`}>
+                <button className="w-full flex items-center gap-3 px-4 py-3.5 text-left rounded-lg border border-brand-200/50 bg-white hover:bg-brand-50 transition-colors">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center ${action.color === "blue" ? "bg-brand-400/10 text-brand-400" : "bg-purple-100 text-purple-600"}`}
+                  >
                     <action.icon className="w-4 h-4" />
                   </div>
                   <div>

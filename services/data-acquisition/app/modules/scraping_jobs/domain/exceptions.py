@@ -65,6 +65,10 @@ class ScheduleOccurrenceAlreadyClaimed(ConflictError):
     code = "schedule_occurrence_already_claimed"
 
 
+class ScheduleOccurrenceNotFound(NotFoundError):
+    code = "schedule_occurrence_not_found"
+
+
 class ScrapingScheduleNotFound(NotFoundError):
     code = "scraping_schedule_not_found"
 

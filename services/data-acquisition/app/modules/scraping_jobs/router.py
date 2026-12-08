@@ -14,19 +14,25 @@ from app.modules.scraping_jobs.application.use_cases import (
     FailScrapingJobCommand,
     ParentExecutionUseCases,
     RecordScrapingResultCommand,
+    RunScrapingScheduleNow,
     ScrapingJobUseCases,
     ScrapingScheduleUseCases,
     StartParentExecutionCommand,
 )
 from app.modules.scraping_jobs.schemas import (
+    AllParentExecutionsResponse,
+    AllScheduleOccurrencesResponse,
     AllScrapingJobsResponse,
+    AllScrapingSchedulesResponse,
     ClaimScheduleOccurrenceRequest,
     CreatedScrapingJobsResponse,
     CreateScrapingScheduleRequest,
     FailScrapingJobRequest,
+    JobAttemptResponse,
     ParentExecutionResponse,
     RecordScrapingResultRequest,
     ScheduleOccurrenceResponse,
+    ScrapingJobAttemptsResponse,
     ScrapingJobList,
     ScrapingJobResponse,
     ScrapingScheduleResponse,
@@ -40,6 +46,7 @@ WRITE_LIMIT = [rate_limit("60/minute")]
 JOB_USE_CASES = "scraping_jobs.use_cases"
 SCHEDULE_USE_CASES = "scraping_jobs.scraping_schedule_use_cases"
 PARENT_EXECUTION_USE_CASES = "scraping_jobs.parent_execution_use_cases"
+RUN_NOW_USE_CASES = "scraping_jobs.run_schedule_now_use_cases"
 
 
 @router.get(
@@ -71,6 +78,23 @@ async def get_scraping_job(
     use_cases: ScrapingJobUseCases = Depends(Provide[JOB_USE_CASES]),
 ) -> ScrapingJobResponse:
     return ScrapingJobResponse.from_entity(await use_cases.get(scraping_job_id))
+
+
+@router.get(
+    "/scraping-jobs/{scraping_job_id}/attempts",
+    response_model=ScrapingJobAttemptsResponse,
+    operation_id="listScrapingJobAttempts",
+    summary="List attempts recorded for a scraping job",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_scraping_job_attempts(
+    scraping_job_id: Annotated[UUID, Path(description="Scraping job identifier")],
+    use_cases: ScrapingJobUseCases = Depends(Provide[JOB_USE_CASES]),
+) -> ScrapingJobAttemptsResponse:
+    attempts = await use_cases.list_attempts(scraping_job_id)
+    items = [JobAttemptResponse.from_entity(attempt) for attempt in attempts]
+    return ScrapingJobAttemptsResponse(items=items, total_count=len(items))
 
 
 @router.get(
@@ -197,6 +221,37 @@ async def cancel_scraping_job(
     return ScrapingJobResponse.from_entity(await use_cases.cancel(scraping_job_id))
 
 
+@router.get(
+    "/scraping-schedules/",
+    response_model=AllScrapingSchedulesResponse,
+    operation_id="listAllScrapingSchedules",
+    summary="List every scraping schedule",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_all_scraping_schedules(
+    use_cases: ScrapingScheduleUseCases = Depends(Provide[SCHEDULE_USE_CASES]),
+) -> AllScrapingSchedulesResponse:
+    schedules = await use_cases.list_all()
+    items = [ScrapingScheduleResponse.from_entity(schedule) for schedule in schedules]
+    return AllScrapingSchedulesResponse(items=items, total_count=len(items))
+
+
+@router.get(
+    "/scraping-schedules/{schedule_id}",
+    response_model=ScrapingScheduleResponse,
+    operation_id="getScrapingSchedule",
+    summary="Get a scraping schedule",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def get_scraping_schedule(
+    schedule_id: Annotated[UUID, Path(description="Scraping schedule identifier")],
+    use_cases: ScrapingScheduleUseCases = Depends(Provide[SCHEDULE_USE_CASES]),
+) -> ScrapingScheduleResponse:
+    return ScrapingScheduleResponse.from_entity(await use_cases.get(schedule_id))
+
+
 @router.post(
     "/scraping-schedules/",
     status_code=status.HTTP_201_CREATED,
@@ -216,6 +271,7 @@ async def create_scraping_schedule(
             next_run_at=body.next_run_at,
             frequency=body.frequency,
             interval_days=body.interval_days,
+            gn_identifiers=tuple(body.gn_identifiers),
         )
     )
     return ScrapingScheduleResponse.from_entity(schedule)
@@ -234,6 +290,22 @@ async def enable_scraping_schedule(
     use_cases: ScrapingScheduleUseCases = Depends(Provide[SCHEDULE_USE_CASES]),
 ) -> ScrapingScheduleResponse:
     return ScrapingScheduleResponse.from_entity(await use_cases.enable(schedule_id))
+
+
+@router.post(
+    "/scraping-schedules/{schedule_id}:run-now",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ParentExecutionResponse,
+    operation_id="runScrapingScheduleNow",
+    summary="Run a scraping schedule now asynchronously (admin)",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def run_scraping_schedule_now(
+    schedule_id: Annotated[UUID, Path(description="Scraping schedule identifier")],
+    use_cases: RunScrapingScheduleNow = Depends(Provide[RUN_NOW_USE_CASES]),
+) -> ParentExecutionResponse:
+    return ParentExecutionResponse.from_entity(await use_cases.run(schedule_id))
 
 
 @router.post(
@@ -267,6 +339,37 @@ async def delete_scraping_schedule(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get(
+    "/parent-executions/",
+    response_model=AllParentExecutionsResponse,
+    operation_id="listAllParentExecutions",
+    summary="List every parent execution",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_all_parent_executions(
+    use_cases: ParentExecutionUseCases = Depends(Provide[PARENT_EXECUTION_USE_CASES]),
+) -> AllParentExecutionsResponse:
+    parents = await use_cases.list_all()
+    items = [ParentExecutionResponse.from_entity(parent) for parent in parents]
+    return AllParentExecutionsResponse(items=items, total_count=len(items))
+
+
+@router.get(
+    "/parent-executions/{parent_execution_id}",
+    response_model=ParentExecutionResponse,
+    operation_id="getParentExecution",
+    summary="Get a parent execution",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def get_parent_execution(
+    parent_execution_id: Annotated[UUID, Path(description="Parent execution identifier")],
+    use_cases: ParentExecutionUseCases = Depends(Provide[PARENT_EXECUTION_USE_CASES]),
+) -> ParentExecutionResponse:
+    return ParentExecutionResponse.from_entity(await use_cases.get(parent_execution_id))
+
+
 @router.post(
     "/parent-executions/",
     status_code=status.HTTP_201_CREATED,
@@ -285,6 +388,7 @@ async def start_parent_execution(
             trigger_type=body.trigger_type,
             schedule_id=body.schedule_id,
             occurrence_id=body.occurrence_id,
+            gn_identifiers=tuple(body.gn_identifiers),
         )
     )
     return ParentExecutionResponse.from_entity(parent)
@@ -308,6 +412,37 @@ async def discover_and_create_scraping_jobs(
     )
     items = [ScrapingJobResponse.from_entity(job) for job in jobs]
     return CreatedScrapingJobsResponse(items=items, total_count=len(items))
+
+
+@router.get(
+    "/schedule-occurrences/",
+    response_model=AllScheduleOccurrencesResponse,
+    operation_id="listAllScheduleOccurrences",
+    summary="List every schedule occurrence",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_all_schedule_occurrences(
+    use_cases: ScrapingScheduleUseCases = Depends(Provide[SCHEDULE_USE_CASES]),
+) -> AllScheduleOccurrencesResponse:
+    occurrences = await use_cases.list_occurrences()
+    items = [ScheduleOccurrenceResponse.from_entity(occurrence) for occurrence in occurrences]
+    return AllScheduleOccurrencesResponse(items=items, total_count=len(items))
+
+
+@router.get(
+    "/schedule-occurrences/{occurrence_id}",
+    response_model=ScheduleOccurrenceResponse,
+    operation_id="getScheduleOccurrence",
+    summary="Get a schedule occurrence",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def get_schedule_occurrence(
+    occurrence_id: Annotated[UUID, Path(description="Schedule occurrence identifier")],
+    use_cases: ScrapingScheduleUseCases = Depends(Provide[SCHEDULE_USE_CASES]),
+) -> ScheduleOccurrenceResponse:
+    return ScheduleOccurrenceResponse.from_entity(await use_cases.get_occurrence(occurrence_id))
 
 
 @router.post(

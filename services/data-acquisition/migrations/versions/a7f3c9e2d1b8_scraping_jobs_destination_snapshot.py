@@ -5,11 +5,11 @@ Revises: 4e8d52bf704c
 Create Date: 2026-12-06 00:00:00.000000
 
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects import postgresql
 
 from app.core.config import config
 
@@ -27,7 +27,9 @@ def upgrade() -> None:
     op.drop_column("scraping_jobs", "source_url", schema=SCHEMA)
     op.alter_column("scraping_jobs", "source_id", new_column_name="destination_id", schema=SCHEMA)
     op.add_column("scraping_jobs", sa.Column("place_name", sa.String(length=160), nullable=True), schema=SCHEMA)
-    op.add_column("scraping_jobs", sa.Column("facility_category_name", sa.String(length=160), nullable=True), schema=SCHEMA)
+    op.add_column(
+        "scraping_jobs", sa.Column("facility_category_name", sa.String(length=160), nullable=True), schema=SCHEMA
+    )
     # Backfill any pre-existing rows so the NOT NULL constraint can be applied.
     op.execute(f"UPDATE {SCHEMA}.scraping_jobs SET place_name = '' WHERE place_name IS NULL")
     op.execute(f"UPDATE {SCHEMA}.scraping_jobs SET facility_category_name = '' WHERE facility_category_name IS NULL")

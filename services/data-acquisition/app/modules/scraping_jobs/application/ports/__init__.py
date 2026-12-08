@@ -5,6 +5,7 @@ from app.modules.scraping_jobs.application.ports.facility_discovery import (
     FacilityPersistencePort,
 )
 from app.modules.scraping_jobs.application.ports.job_attempt_repository import JobAttemptRepository
+from app.modules.scraping_jobs.application.ports.parent_execution_queue import ParentExecutionQueue
 from app.modules.scraping_jobs.application.ports.parent_execution_repository import ParentExecutionRepository
 from app.modules.scraping_jobs.application.ports.schedule_occurrence_repository import ScheduleOccurrenceRepository
 from app.modules.scraping_jobs.application.ports.scraping_job_repository import ScrapingJobPage, ScrapingJobRepository
@@ -16,6 +17,7 @@ __all__ = [
     "FacilityDiscoveryPort",
     "FacilityPersistencePort",
     "JobAttemptRepository",
+    "ParentExecutionQueue",
     "ParentExecutionRepository",
     "ScheduleOccurrenceRepository",
     "ScrapingJobPage",

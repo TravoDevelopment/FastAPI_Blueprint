@@ -7,7 +7,7 @@ value objects validate immutable values.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from app.modules.scraping_jobs.domain.events import (
@@ -40,6 +40,7 @@ from app.modules.scraping_jobs.domain.policies import (
     ensure_parent_can_recompute_summary,
     ensure_parent_can_start,
     ensure_previous_jobs_finished,
+    ensure_schedule_can_advance,
     ensure_schedule_can_delete,
     ensure_schedule_can_disable,
     ensure_schedule_can_enable,
@@ -47,6 +48,7 @@ from app.modules.scraping_jobs.domain.policies import (
     is_parent_execution_terminal,
 )
 from app.modules.scraping_jobs.domain.value_objects import (
+    GnIdentifiers,
     JobAttemptPhase,
     JobAttemptStatus,
     JobSequence,
@@ -211,6 +213,7 @@ class ScrapingSchedule:
     frequency: ScheduleFrequency
     interval_days: int
     next_run_at: datetime
+    gn_identifiers: tuple[str, ...] = ()
     is_enabled: bool = False
     is_deleted: bool = False
     created_at: datetime | None = None
@@ -227,6 +230,7 @@ class ScrapingSchedule:
         at: datetime,
         frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY,
         interval_days: int = 7,
+        gn_identifiers: Iterable[str] = (),
     ) -> "ScrapingSchedule":
         if frequency is not ScheduleFrequency.WEEKLY:
             raise ValueError("Only weekly schedules are supported")
@@ -238,6 +242,7 @@ class ScrapingSchedule:
             frequency=frequency,
             interval_days=interval_days,
             next_run_at=next_run_at,
+            gn_identifiers=GnIdentifiers.from_iterable(gn_identifiers).values,
             created_at=at,
             updated_at=at,
         )
@@ -266,6 +271,11 @@ class ScrapingSchedule:
         ensure_schedule_can_delete(self)
         self.is_enabled = False
         self.is_deleted = True
+        self.updated_at = at
+
+    def advance_next_run(self, *, at: datetime) -> None:
+        ensure_schedule_can_advance(self)
+        self.next_run_at = self.next_run_at + timedelta(days=self.interval_days)
         self.updated_at = at
 
     # --- Events -----
@@ -351,6 +361,7 @@ class ParentExecution:
     status: ParentExecutionStatus
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
+    gn_identifiers: tuple[str, ...] = ()
     discovery_completed: bool = False
     created_at: datetime | None = None
     started_at: datetime | None = None
@@ -370,6 +381,7 @@ class ParentExecution:
         at: datetime,
         schedule_id: UUID | None = None,
         occurrence_id: UUID | None = None,
+        gn_identifiers: Iterable[str] = (),
     ) -> "ParentExecution":
         ensure_parent_can_start(trigger_type=trigger_type, schedule_id=schedule_id)
         parent = cls(
@@ -378,6 +390,7 @@ class ParentExecution:
             status=ParentExecutionStatus.DISCOVERING,
             schedule_id=schedule_id,
             occurrence_id=occurrence_id,
+            gn_identifiers=GnIdentifiers.from_iterable(gn_identifiers).values,
             created_at=at,
             started_at=at,
         )

@@ -79,6 +79,15 @@ class ScrapingJobUseCases:
         """Lists child jobs belonging to one parent execution in discovery sequence."""
         return await self.repository.list_by_parent(parent_execution_id)
 
+    async def list_retries_due(self) -> list[ScrapingJob]:
+        """Lists retryable-failure jobs whose retry time has arrived."""
+        return await self.repository.list_retries_due(at=self.clock())
+
+    async def list_attempts(self, scraping_job_id: UUID) -> list[JobAttempt]:
+        """Lists every attempt recorded for one scraping job."""
+        await self.repository.get(scraping_job_id)
+        return await self.attempt_repository.list_by_job(scraping_job_id)
+
     async def list_by_parent_page(
         self,
         parent_execution_id: UUID,

@@ -57,7 +57,15 @@
 - **Data Acquisition Endpoints**
 
   - [List All Scraping Jobs (GET `/v1/scraping-jobs/`)](#list-all-scraping-jobs)
+  - [List Scraping Job Attempts (GET `/v1/scraping-jobs/{scraping_job_id}/attempts`)](#list-scraping-job-attempts)
   - [List Scraping Jobs by Parent Execution (GET `/v1/parent-executions/{parent_execution_id}/scraping-jobs`)](#list-scraping-jobs-by-parent-execution)
+  - [List All Scraping Schedules (GET `/v1/scraping-schedules/`)](#list-all-scraping-schedules)
+  - [Get Scraping Schedule (GET `/v1/scraping-schedules/{schedule_id}`)](#get-scraping-schedule)
+  - [Run Scraping Schedule Now (POST `/v1/scraping-schedules/{schedule_id}:run-now`)](#run-scraping-schedule-now)
+  - [List All Schedule Occurrences (GET `/v1/schedule-occurrences/`)](#list-all-schedule-occurrences)
+  - [Get Schedule Occurrence (GET `/v1/schedule-occurrences/{occurrence_id}`)](#get-schedule-occurrence)
+  - [List All Parent Executions (GET `/v1/parent-executions/`)](#list-all-parent-executions)
+  - [Get Parent Execution (GET `/v1/parent-executions/{parent_execution_id}`)](#get-parent-execution)
   - [Create Schedule Occurrence (POST `/v1/scraping-schedules/{schedule_id}/occurrences`)](#create-schedule-occurrence)
 
 - **Development Tools** (local development only)
@@ -2641,6 +2649,474 @@
 >     class A request;
 >     class B,C,D process;
 >     class E,F outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="list-all-scraping-schedules"></a>List All Scraping Schedules
+
+<details>
+<summary>List All Scraping Schedules (GET /v1/scraping-schedules/)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/scraping-schedules/` | GET | True (`listAllScrapingSchedules`) | Returns every scraping schedule, including disabled and soft-deleted rows, ordered by `id` ascending. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/scraping-schedules/
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `200 OK` returns `items` (each with `id`, `name`, `frequency`, `intervalDays`, `nextRunAt`, `isEnabled`, `isDeleted`, `createdAt`, `updatedAt`) and `totalCount`.
+>
+> ```json
+> {
+>   "items": [],
+>   "totalCount": 0
+> }
+> ```
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `listAllScrapingSchedules` grant.
+> - **429 Too Many Requests** (`rate_limited`): The read limit of 200 requests per minute is exceeded.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. GET all schedules] --> B[2. Check access grant]
+>     B --> C[3. SELECT schedules ordered by id]
+>     C --> D[4. Serialize items and totalCount]
+>     D --> E[5. Return 200 OK]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C,D process;
+>     class E outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="get-scraping-schedule"></a>Get Scraping Schedule
+
+<details>
+<summary>Get Scraping Schedule (GET /v1/scraping-schedules/{schedule_id})</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/scraping-schedules/{schedule_id}` | GET | True (`getScrapingSchedule`) | Returns one schedule by id, including its enabled and soft-deleted state. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> - `schedule_id` (UUID, **Required**): Identifier of the schedule.
+>
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/scraping-schedules/38e87bd0-3bed-43c6-9474-0bce5526a937
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `200 OK` returns the schedule with `id`, `name`, `frequency`, `intervalDays`, `nextRunAt`, `isEnabled`, `isDeleted`, `createdAt`, and `updatedAt`.
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `getScrapingSchedule` grant.
+> - **404 Not Found** (`scraping_schedule_not_found`): The schedule ID does not exist.
+> - **422 Unprocessable Entity** (`validation_failed`): The path parameter is not a valid UUID.
+> - **429 Too Many Requests** (`rate_limited`): The read limit of 200 requests per minute is exceeded.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. GET schedule by id] --> B[2. Validate UUID and check access]
+>     B --> C[3. SELECT schedule]
+>     C --> D[4. Return schedule or 404]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C process;
+>     class D outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="run-scraping-schedule-now"></a>Run Scraping Schedule Now
+
+<details>
+<summary>Run Scraping Schedule Now (POST /v1/scraping-schedules/{schedule_id}:run-now)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/scraping-schedules/{schedule_id}:run-now` | POST | True, **admin only** (`runScrapingScheduleNow`) | Creates a manual parent execution for the schedule and enqueues it on the background worker (ARQ). Returns immediately with the accepted parent execution. A disabled schedule may be run; a soft-deleted one is refused. Requires `REDIS_URL` on the API process. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> - `schedule_id` (UUID, **Required**): Identifier of the schedule to run now.
+>
+> No request body and no query parameters.
+>
+> ```text
+> POST /v1/scraping-schedules/38e87bd0-3bed-43c6-9474-0bce5526a937:run-now
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `202 Accepted` returns the parent execution already persisted with status `discovering` and `triggerType` `manual`. Discovery and child jobs run asynchronously in the worker; poll `GET /v1/parent-executions/{parent_execution_id}` for progress.
+>
+> ```json
+> {
+>   "id": "4ce9c768-29a3-4f3d-b77c-61db0cb4c761",
+>   "triggerType": "manual",
+>   "status": "discovering",
+>   "scheduleId": "38e87bd0-3bed-43c6-9474-0bce5526a937",
+>   "occurrenceId": null,
+>   "discoveryCompleted": false,
+>   "totalCount": 0,
+>   "succeededCount": 0,
+>   "failedCount": 0,
+>   "cancelledCount": 0
+> }
+> ```
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller is not an admin; the operation is not granted to other roles.
+> - **404 Not Found** (`scraping_schedule_not_found`): The schedule ID does not exist.
+> - **409 Conflict** (`invalid_scraping_schedule_state`): The schedule is soft-deleted.
+> - **422 Unprocessable Entity** (`validation_failed`): The path parameter is not a valid UUID.
+> - **429 Too Many Requests** (`rate_limited`): The write limit of 60 requests per minute is exceeded.
+> - **503 Service Unavailable** (`service_unavailable`): The API process has no `REDIS_URL`, so the job cannot be queued.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. Admin POST :run-now] --> B[2. Check admin grant]
+>     B --> C[3. Load schedule, reject deleted]
+>     C --> D[4. INSERT manual parent execution]
+>     D --> E[5. Commit request transaction]
+>     E --> F[6. Queue execute_parent on Redis]
+>     F --> G[7. Worker discovers and runs child jobs]
+>     E --> H[8. Return 202 with parent execution]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C,D,E,F process;
+>     class G,H outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="list-all-schedule-occurrences"></a>List All Schedule Occurrences
+
+<details>
+<summary>List All Schedule Occurrences (GET /v1/schedule-occurrences/)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/schedule-occurrences/` | GET | True (`listAllScheduleOccurrences`) | Returns every schedule occurrence, ordered by `id` ascending. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/schedule-occurrences/
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `200 OK` returns `items` (each with `id`, `scheduleId`, `occurrenceKey`, `dueAt`, `status`, `parentExecutionId`, `createdAt`) and `totalCount`.
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `listAllScheduleOccurrences` grant.
+> - **429 Too Many Requests** (`rate_limited`): The read limit of 200 requests per minute is exceeded.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. GET all occurrences] --> B[2. Check access grant]
+>     B --> C[3. SELECT occurrences ordered by id]
+>     C --> D[4. Serialize items and totalCount]
+>     D --> E[5. Return 200 OK]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C,D process;
+>     class E outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="get-schedule-occurrence"></a>Get Schedule Occurrence
+
+<details>
+<summary>Get Schedule Occurrence (GET /v1/schedule-occurrences/{occurrence_id})</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/schedule-occurrences/{occurrence_id}` | GET | True (`getScheduleOccurrence`) | Returns one schedule occurrence by id. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> - `occurrence_id` (UUID, **Required**): Identifier of the schedule occurrence.
+>
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/schedule-occurrences/ef8a2080-d79a-4a2d-8059-380c2cd36cf2
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `200 OK` returns the occurrence with `id`, `scheduleId`, `occurrenceKey`, `dueAt`, `status`, `parentExecutionId`, and `createdAt`.
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `getScheduleOccurrence` grant.
+> - **404 Not Found** (`schedule_occurrence_not_found`): The occurrence ID does not exist.
+> - **422 Unprocessable Entity** (`validation_failed`): The path parameter is not a valid UUID.
+> - **429 Too Many Requests** (`rate_limited`): The read limit of 200 requests per minute is exceeded.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. GET occurrence by id] --> B[2. Validate UUID and check access]
+>     B --> C[3. SELECT occurrence]
+>     C --> D[4. Return occurrence or 404]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C process;
+>     class D outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="list-all-parent-executions"></a>List All Parent Executions
+
+<details>
+<summary>List All Parent Executions (GET /v1/parent-executions/)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/parent-executions/` | GET | True (`listAllParentExecutions`) | Returns every parent execution with its aggregate child-job summary, ordered by `id` ascending. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/parent-executions/
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `200 OK` returns `items` (each with `id`, `triggerType`, `status`, `scheduleId`, `occurrenceId`, `discoveryCompleted`, `createdAt`, `startedAt`, `completedAt`, `totalCount`, `succeededCount`, `failedCount`, `cancelledCount`) and `totalCount`.
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `listAllParentExecutions` grant.
+> - **429 Too Many Requests** (`rate_limited`): The read limit of 200 requests per minute is exceeded.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. GET all parent executions] --> B[2. Check access grant]
+>     B --> C[3. SELECT parents ordered by id]
+>     C --> D[4. Serialize items and totalCount]
+>     D --> E[5. Return 200 OK]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C,D process;
+>     class E outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="get-parent-execution"></a>Get Parent Execution
+
+<details>
+<summary>Get Parent Execution (GET /v1/parent-executions/{parent_execution_id})</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/parent-executions/{parent_execution_id}` | GET | True (`getParentExecution`) | Returns one parent execution with its aggregate child-job summary. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> - `parent_execution_id` (UUID, **Required**): Identifier of the parent execution.
+>
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/parent-executions/4ce9c768-29a3-4f3d-b77c-61db0cb4c761
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `200 OK` returns the parent execution with `id`, `triggerType`, `status`, `scheduleId`, `occurrenceId`, `discoveryCompleted`, timestamps, and succeeded/failed/cancelled counts.
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `getParentExecution` grant.
+> - **404 Not Found** (`parent_execution_not_found`): The parent execution ID does not exist.
+> - **422 Unprocessable Entity** (`validation_failed`): The path parameter is not a valid UUID.
+> - **429 Too Many Requests** (`rate_limited`): The read limit of 200 requests per minute is exceeded.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. GET parent execution by id] --> B[2. Validate UUID and check access]
+>     B --> C[3. SELECT parent execution]
+>     C --> D[4. Return parent or 404]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C process;
+>     class D outcome;
+> ```
+> </details>
+
+</details>
+
+### <a id="list-scraping-job-attempts"></a>List Scraping Job Attempts
+
+<details>
+<summary>List Scraping Job Attempts (GET /v1/scraping-jobs/{scraping_job_id}/attempts)</summary>
+
+| URL | Method | Auth Required | Description |
+| :--- | :--- | :--- | :--- |
+| `/v1/scraping-jobs/{scraping_job_id}/attempts` | GET | True (`listScrapingJobAttempts`) | Returns every attempt recorded for one scraping job after confirming the job exists. |
+
+> <details>
+> <summary>Request body</summary>
+>
+> - `scraping_job_id` (UUID, **Required**): Identifier of the scraping job.
+>
+> No request body and no query parameters.
+>
+> ```text
+> GET /v1/scraping-jobs/6f1c9b2e-0d43-4c8a-9e57-2b7a1f6d3c90/attempts
+> ```
+> </details>
+>
+> <details>
+> <summary>Response body</summary>
+>
+> `200 OK` returns `items` (each with `id`, `scrapingJobId`, `phase`, `attemptNumber`, `status`, `startedAt`, `finishedAt`, `nextRetryAt`, `errorCode`) and `totalCount`.
+> </details>
+>
+> <details>
+> <summary>Error body</summary>
+>
+> - **401 Unauthorized** (`not_authenticated`): The request has no valid bearer token.
+> - **403 Forbidden** (`access_denied`): The caller does not have the `listScrapingJobAttempts` grant.
+> - **404 Not Found** (`scraping_job_not_found`): The scraping job ID does not exist.
+> - **422 Unprocessable Entity** (`validation_failed`): The path parameter is not a valid UUID.
+> - **429 Too Many Requests** (`rate_limited`): The read limit of 200 requests per minute is exceeded.
+> </details>
+>
+> <details>
+> <summary>Request flow</summary>
+>
+> ```mermaid
+> flowchart LR
+>     A[1. GET attempts for job] --> B[2. Validate UUID and check access]
+>     B --> C[3. SELECT job or 404]
+>     C --> D[4. SELECT attempts ordered by attempt number]
+>     D --> E[5. Return items and totalCount]
+>     classDef request fill:#dbeafe,stroke:#2563eb,color:#172554;
+>     classDef process fill:#fef3c7,stroke:#d97706,color:#78350f;
+>     classDef outcome fill:#dcfce7,stroke:#16a34a,color:#14532d;
+>     class A request;
+>     class B,C,D process;
+>     class E outcome;
 > ```
 > </details>
 

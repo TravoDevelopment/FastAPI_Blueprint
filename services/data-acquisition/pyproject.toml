@@ -12,7 +12,8 @@ dependencies = [
     "httpx>=0.28.0",
     "slowapi>=0.1.9",
     "uvicorn>=0.44.0",
-    "redis>=8.2.0",
+    "redis>=5.2",
+    "arq>=0.26",
     "shapely>=2.1",
 ]
 
@@ -36,6 +37,7 @@ dev = [
 
 [tool.taskipy.tasks]
 dev = "fastapi dev app/main.py --port 8020"
+worker = "arq app.worker.WorkerSettings"
 openapi = "python scripts/export_openapi.py"
 check-access = "python scripts/check_access.py"
 upgrade = "alembic upgrade head"
@@ -59,6 +61,8 @@ filterwarnings = ["ignore::DeprecationWarning"]
 [tool.coverage.run]
 source = ["app"]
 concurrency = ["greenlet", "thread"]
+# The worker only runs against real Redis/ARQ; it is verified in staging/smoke tests, not by unit coverage.
+omit = ["tests/*", "**/__init__.py", "app/worker.py"]
 
 [tool.coverage.report]
 show_missing = true

@@ -16,6 +16,7 @@ import { Route as GuestIndexRouteImport } from "./routes/_guest/index"
 import { Route as GuestResetPasswordRouteImport } from "./routes/_guest/reset-password"
 import { Route as GuestForgotPasswordRouteImport } from "./routes/_guest/forgot-password"
 import { Route as AuthenticatedSettingsRouteImport } from "./routes/_authenticated/settings"
+import { Route as AuthenticatedSchedulesRouteImport } from "./routes/_authenticated/schedules"
 import { Route as AuthenticatedProfileRouteImport } from "./routes/_authenticated/profile"
 import { Route as AuthenticatedPlacesRouteImport } from "./routes/_authenticated/places"
 import { Route as AuthenticatedHomeRouteImport } from "./routes/_authenticated/home"
@@ -55,6 +56,11 @@ const GuestForgotPasswordRoute = GuestForgotPasswordRouteImport.update({
 const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   id: "/settings",
   path: "/settings",
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSchedulesRoute = AuthenticatedSchedulesRouteImport.update({
+  id: "/schedules",
+  path: "/schedules",
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   "/home": typeof AuthenticatedHomeRoute
   "/places": typeof AuthenticatedPlacesRoute
   "/profile": typeof AuthenticatedProfileRoute
+  "/schedules": typeof AuthenticatedSchedulesRoute
   "/settings": typeof AuthenticatedSettingsRoute
   "/forgot-password": typeof GuestForgotPasswordRoute
   "/reset-password": typeof GuestResetPasswordRoute
@@ -116,6 +123,7 @@ export interface FileRoutesByTo {
   "/home": typeof AuthenticatedHomeRoute
   "/places": typeof AuthenticatedPlacesRoute
   "/profile": typeof AuthenticatedProfileRoute
+  "/schedules": typeof AuthenticatedSchedulesRoute
   "/settings": typeof AuthenticatedSettingsRoute
   "/forgot-password": typeof GuestForgotPasswordRoute
   "/reset-password": typeof GuestResetPasswordRoute
@@ -132,6 +140,7 @@ export interface FileRoutesById {
   "/_authenticated/home": typeof AuthenticatedHomeRoute
   "/_authenticated/places": typeof AuthenticatedPlacesRoute
   "/_authenticated/profile": typeof AuthenticatedProfileRoute
+  "/_authenticated/schedules": typeof AuthenticatedSchedulesRoute
   "/_authenticated/settings": typeof AuthenticatedSettingsRoute
   "/_guest/forgot-password": typeof GuestForgotPasswordRoute
   "/_guest/reset-password": typeof GuestResetPasswordRoute
@@ -149,6 +158,7 @@ export interface FileRouteTypes {
     | "/home"
     | "/places"
     | "/profile"
+    | "/schedules"
     | "/settings"
     | "/forgot-password"
     | "/reset-password"
@@ -163,6 +173,7 @@ export interface FileRouteTypes {
     | "/home"
     | "/places"
     | "/profile"
+    | "/schedules"
     | "/settings"
     | "/forgot-password"
     | "/reset-password"
@@ -178,6 +189,7 @@ export interface FileRouteTypes {
     | "/_authenticated/home"
     | "/_authenticated/places"
     | "/_authenticated/profile"
+    | "/_authenticated/schedules"
     | "/_authenticated/settings"
     | "/_guest/forgot-password"
     | "/_guest/reset-password"
@@ -242,6 +254,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    "/_authenticated/schedules": {
+      id: "/_authenticated/schedules"
+      path: "/schedules"
+      fullPath: "/schedules"
+      preLoaderRoute: typeof AuthenticatedSchedulesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     "/_authenticated/profile": {
       id: "/_authenticated/profile"
       path: "/profile"
@@ -301,6 +320,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
   AuthenticatedPlacesRoute: typeof AuthenticatedPlacesRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
+  AuthenticatedSchedulesRoute: typeof AuthenticatedSchedulesRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedJobJobIdRoute: typeof AuthenticatedJobJobIdRoute
 }
@@ -312,6 +332,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,
   AuthenticatedPlacesRoute: AuthenticatedPlacesRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
+  AuthenticatedSchedulesRoute: AuthenticatedSchedulesRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedJobJobIdRoute: AuthenticatedJobJobIdRoute,
 }

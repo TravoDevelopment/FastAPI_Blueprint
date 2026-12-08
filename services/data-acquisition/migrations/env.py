@@ -1,4 +1,3 @@
-
 import asyncio
 from logging.config import fileConfig
 
@@ -43,9 +42,7 @@ def run_migrations_offline() -> None:
         dialect_opts={"paramstyle": "named"},
         version_table_schema=SCHEMA,
         include_schemas=True,
-        include_name=lambda name, type_, _parent: (
-            type_ != "schema" or name == SCHEMA
-        ),
+        include_name=lambda name, type_, _parent: type_ != "schema" or name == SCHEMA,
     )
 
     with context.begin_transaction():
@@ -60,16 +57,12 @@ def do_run_migrations(connection: Connection) -> None:
         target_metadata=target_metadata,
         version_table_schema=SCHEMA,
         include_schemas=True,
-        include_name=lambda name, type_, _parent: (
-            type_ != "schema" or name == SCHEMA
-        ),
+        include_name=lambda name, type_, _parent: type_ != "schema" or name == SCHEMA,
     )
 
     with context.begin_transaction():
         # Create the service schema only if it does not already exist.
-        connection.execute(
-            CreateSchema(SCHEMA, if_not_exists=True)
-        )
+        connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
 
         context.run_migrations()
 

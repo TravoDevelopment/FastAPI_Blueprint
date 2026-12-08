@@ -265,9 +265,7 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
     ) -> builtins.list[tuple[UUID, str, UUID, str]]:
         # Mirror the real adapter: destination -> linked facilities -> facility categories.
         category_names = {
-            cid: code.title()
-            for code, (cid, ctype) in self.category_codes.items()
-            if ctype is CategoryType.FACILITY
+            cid: code.title() for code, (cid, ctype) in self.category_codes.items() if ctype is CategoryType.FACILITY
         }
         pairs: set[tuple[UUID, str, UUID, str]] = set()
         for destination_id, facility_id in self.links:
@@ -281,9 +279,10 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
                     pairs.add((destination.id, destination.name.value, category_id, category_name))
         return sorted(pairs, key=lambda p: (p[1].casefold(), p[3].casefold()))
 
-
     async def list_facility_category_snapshot(
         self,
+        *,
+        gn_identifiers: Sequence[str] | None = None,
     ) -> builtins.list[FacilityCategorySnapshotRecord]:
         # Mirror the real adapter: every destination x every facility-type category.
         facility_categories = sorted(
@@ -294,7 +293,11 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
             ),
             key=lambda item: item[2].casefold(),
         )
-        destinations = sorted(self.destinations.values(), key=lambda d: (d.name.value.casefold(), d.id))
+        allowed = set(gn_identifiers) if gn_identifiers else None
+        destinations = sorted(
+            (d for d in self.destinations.values() if allowed is None or d.gn_identifier in allowed),
+            key=lambda d: (d.name.value.casefold(), d.id),
+        )
         return [
             FacilityCategorySnapshotRecord(
                 destination_id=destination.id,

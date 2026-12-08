@@ -85,11 +85,19 @@ async def main() -> None:
             historical = await _category_id(session, "HISTORICAL_MONUMENT")
 
             sigiriya = await _upsert_destination(
-                session, name="Sigiriya", gn="GN-SIGIRIYA-001", lat=7.9570, lon=80.7603,
+                session,
+                name="Sigiriya",
+                gn="GN-SIGIRIYA-001",
+                lat=7.9570,
+                lon=80.7603,
                 desc="Ancient rock fortress (demo seed)",
             )
             kandy = await _upsert_destination(
-                session, name="Kandy", gn="GN-KANDY-001", lat=7.2906, lon=80.6337,
+                session,
+                name="Kandy",
+                gn="GN-KANDY-001",
+                lat=7.2906,
+                lon=80.6337,
                 desc="Cultural capital, Temple of the Tooth (demo seed)",
             )
 

@@ -8,6 +8,7 @@ SourceInUse is raised when a scraping job FK RESTRICT prevents deletion (Integri
 """
 
 import builtins
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import delete, func, insert, literal, select
@@ -543,6 +544,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
 
     async def list_facility_category_snapshot(
         self,
+        *,
+        gn_identifiers: Sequence[str] | None = None,
     ) -> builtins.list[FacilityCategorySnapshotRecord]:
         """
         Read-only snapshot: every destination crossed with every facility-type category.
@@ -566,8 +569,10 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
                 CategoryModel.type == CategoryType.FACILITY.value,
                 CategoryModel.is_active.is_(True),
             )
-            .order_by(DestinationModel.name, CategoryModel.name)
         )
+        if gn_identifiers:
+            stmt = stmt.where(DestinationModel.gn_identifier.in_(gn_identifiers))
+        stmt = stmt.order_by(DestinationModel.name, CategoryModel.name)
         rows = (await self.session.execute(stmt)).all()
         return [
             FacilityCategorySnapshotRecord(

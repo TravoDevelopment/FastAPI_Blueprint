@@ -12,9 +12,11 @@ from platform_kit.database import Database, UnitOfWork
 from app.modules.discovery.public import DiscoveryUseCases
 from app.modules.scraping_jobs.application.use_cases import (
     ParentExecutionUseCases,
+    RunScrapingScheduleNow,
     ScrapingJobUseCases,
     ScrapingScheduleUseCases,
 )
+from app.modules.scraping_jobs.infrastructure.arq_parent_execution_queue import ArqParentExecutionQueue
 from app.modules.scraping_jobs.infrastructure.facility_discovery_adapter import DiscoveryFacilityDiscoveryAdapter
 from app.modules.scraping_jobs.infrastructure.facility_persistence_adapter import (
     SourceRegistryFacilityPersistenceAdapter,
@@ -59,6 +61,7 @@ class ScrapingJobsContainer(containers.DeclarativeContainer):
         session=db.provided.scoped_session,
     )
     events = providers.Factory(LoggingEventPublisher, uow=uow)
+    parent_execution_queue = providers.Factory(ArqParentExecutionQueue, uow=uow)
     facility_discovery = providers.Factory(DiscoveryFacilityDiscoveryAdapter, discovery=discovery_use_cases)
     facility_persistence = providers.Factory(
         SourceRegistryFacilityPersistenceAdapter, source_registry=source_registry_use_cases
@@ -86,4 +89,11 @@ class ScrapingJobsContainer(containers.DeclarativeContainer):
         events=events,
         discovery_snapshot_repository=discovery_snapshot_repository,
         job_use_cases=use_cases,
+    )
+    run_schedule_now_use_cases = providers.Factory(
+        RunScrapingScheduleNow,
+        repository=scraping_schedule_repository,
+        parent_execution_repository=parent_execution_repository,
+        events=events,
+        queue=parent_execution_queue,
     )

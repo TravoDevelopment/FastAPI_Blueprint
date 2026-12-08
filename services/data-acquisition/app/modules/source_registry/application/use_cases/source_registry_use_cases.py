@@ -15,7 +15,7 @@ are injected by container.py, so unit tests pass in-memory fakes.
 """
 
 import builtins
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
@@ -429,11 +429,14 @@ class SourceRegistryUseCases:
 
     async def list_facility_category_snapshot(
         self,
+        *,
+        gn_identifiers: Sequence[str] | None = None,
     ) -> builtins.list[FacilityCategorySnapshotRecord]:
         """
         Read-only snapshot: every destination crossed with every facility-type category.
 
+        When ``gn_identifiers`` is provided and non-empty, restricts destinations to those GN areas.
         Pairs each destination with each category whose type is 'facility'; destination-type
         categories are ignored. Writes nothing.
         """
-        return await self.repository.list_facility_category_snapshot()
+        return await self.repository.list_facility_category_snapshot(gn_identifiers=gn_identifiers)

@@ -13,8 +13,12 @@ class SqlAlchemyDiscoverySnapshotRepository(DiscoverySnapshotRepository):
     def __init__(self, source_registry: SourceRegistryUseCases) -> None:
         self.source_registry = source_registry
 
-    async def get_discovery_snapshot(self) -> Sequence[DiscoverySnapshotItem]:
-        records = await self.source_registry.list_facility_category_snapshot()
+    async def get_discovery_snapshot(
+        self,
+        *,
+        gn_identifiers: Sequence[str] | None = None,
+    ) -> Sequence[DiscoverySnapshotItem]:
+        records = await self.source_registry.list_facility_category_snapshot(gn_identifiers=gn_identifiers)
         return [
             DiscoverySnapshotItem(
                 destination_id=record.destination_id,

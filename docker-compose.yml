@@ -205,6 +205,28 @@ services:
       redis:
         condition: service_healthy
 
+  data-acquisition-worker:
+    build:
+      context: .
+      dockerfile: services/data-acquisition/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-0.0.0-local}
+    container_name: data-acquisition-worker
+    command: ["arq", "app.worker.WorkerSettings"]
+    environment:
+      <<: *data-acquisition-env
+      REDIS_URL: redis://redis:6379/3
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      disable: true
+    depends_on:
+      data-acquisition-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   web:
     build:
       context: ./web

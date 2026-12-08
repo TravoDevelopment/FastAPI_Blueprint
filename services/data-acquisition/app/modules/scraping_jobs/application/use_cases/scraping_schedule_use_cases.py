@@ -39,6 +39,7 @@ class CreateScrapingScheduleCommand:
     next_run_at: datetime
     frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY
     interval_days: int = 7
+    gn_identifiers: tuple[str, ...] = ()
 
 
 class ScrapingScheduleUseCases:
@@ -54,6 +55,22 @@ class ScrapingScheduleUseCases:
         self.occurrence_repository = occurrence_repository
         self.clock = clock
 
+    async def get(self, schedule_id: UUID) -> ScrapingSchedule:
+        """Loads one schedule."""
+        return await self.repository.get(schedule_id)
+
+    async def list_all(self) -> list[ScrapingSchedule]:
+        """Lists every schedule."""
+        return await self.repository.list_all()
+
+    async def get_occurrence(self, occurrence_id: UUID) -> ScheduleOccurrence:
+        """Loads one schedule occurrence."""
+        return await self.occurrence_repository.get(occurrence_id)
+
+    async def list_occurrences(self) -> list[ScheduleOccurrence]:
+        """Lists every schedule occurrence."""
+        return await self.occurrence_repository.list_all()
+
     async def create_occurrence(self, schedule_id: UUID) -> ScheduleOccurrence:
         """Creates a pending occurrence for a schedule's next-run timestamp."""
         schedule = await self.repository.get(schedule_id)
@@ -66,6 +83,22 @@ class ScrapingScheduleUseCases:
         )
         await self.occurrence_repository.add(occurrence)
         return occurrence
+
+    async def create_due_occurrences(self) -> list[ScheduleOccurrence]:
+        """Creates occurrences for enabled schedules whose next run has arrived and advances them."""
+        now = self.clock()
+        created: list[ScheduleOccurrence] = []
+        for schedule in await self.repository.list_enabled_due(at=now):
+            occurrence_key = OccurrenceKey(schedule.next_run_at.isoformat())
+            existing = await self.occurrence_repository.get_by_key(
+                schedule_id=schedule.id,
+                occurrence_key=occurrence_key,
+            )
+            if existing is None:
+                created.append(await self.create_occurrence(schedule.id))
+            schedule.advance_next_run(at=now)
+            await self.repository.update(schedule)
+        return created
 
     async def create(self, command: CreateScrapingScheduleCommand) -> ScrapingSchedule:
         """Creates a disabled schedule; enabling is a separate state transition."""
@@ -80,6 +113,7 @@ class ScrapingScheduleUseCases:
             at=self.clock(),
             frequency=command.frequency,
             interval_days=command.interval_days,
+            gn_identifiers=command.gn_identifiers,
         )
         await self.repository.add(schedule)
         return schedule

@@ -58,9 +58,7 @@ class SourceRegistryFacilityPersistenceAdapter(FacilityPersistencePort):
         job_code = job.category_code.strip().upper()
         candidate_valid_codes = tuple(
             dict.fromkeys(
-                code.strip().upper()
-                for code in candidate_codes
-                if code.strip().upper() in FACILITY_CATEGORY_CODES
+                code.strip().upper() for code in candidate_codes if code.strip().upper() in FACILITY_CATEGORY_CODES
             )
         )
         codes = tuple(dict.fromkeys(code for code in (job_code, *candidate_valid_codes) if code))

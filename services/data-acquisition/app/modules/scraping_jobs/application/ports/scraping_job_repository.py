@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from app.modules.scraping_jobs.domain.entities import ScrapingJob
@@ -61,6 +62,10 @@ class ScrapingJobRepository(ABC):
     @abstractmethod
     async def list_retryable(self) -> list[ScrapingJob]:
         """Lists jobs currently in retryable-failure state."""
+
+    @abstractmethod
+    async def list_retries_due(self, *, at: datetime) -> list[ScrapingJob]:
+        """Lists retryable-failure jobs whose latest attempt is due for retry."""
 
     @abstractmethod
     async def update(self, scraping_job: ScrapingJob) -> None:

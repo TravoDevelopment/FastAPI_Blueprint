@@ -3,13 +3,17 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dataAcquisitionClient from "../../lib/dataAcquisitionClient";
 import {
   type Destination,
-  destinationDiscoveryResponseSchema,
   type DestinationDiscoveryResponse,
+  destinationDiscoveryResponseSchema,
   destinationSchema,
   type Facility,
-  facilityDiscoveryResponseSchema,
   type FacilityDiscoveryResponse,
+  facilityDiscoveryResponseSchema,
   facilitySchema,
+  type ParentExecution,
+  parentExecutionSchema,
+  type ScrapingSchedule,
+  scrapingScheduleSchema,
 } from "../../models/travel";
 
 export interface DiscoverDestinationsInput {
@@ -203,6 +207,74 @@ export const useApproveFacility = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["facilities"] });
       queryClient.invalidateQueries({ queryKey: ["destination-facilities"] });
+    },
+  });
+};
+
+export const useRunScrapingScheduleNow = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (scheduleId: string): Promise<ParentExecution> => {
+      const response = await dataAcquisitionClient.post(
+        `/v1/scraping-schedules/${scheduleId}:run-now`,
+      );
+      return parentExecutionSchema.parse(response.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });
+      queryClient.invalidateQueries({ queryKey: ["parent-executions"] });
+    },
+  });
+};
+
+export interface CreateScrapingScheduleInput {
+  name: string;
+  nextRunAt: string;
+  intervalDays: number;
+  gnIdentifiers?: string[];
+}
+
+export const useCreateScrapingSchedule = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      input: CreateScrapingScheduleInput,
+    ): Promise<ScrapingSchedule> => {
+      const response = await dataAcquisitionClient.post(
+        "/v1/scraping-schedules/",
+        {
+          name: input.name.trim(),
+          nextRunAt: input.nextRunAt,
+          frequency: "weekly",
+          intervalDays: input.intervalDays,
+          gnIdentifiers: input.gnIdentifiers ?? [],
+        },
+      );
+      return scrapingScheduleSchema.parse(response.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });
+    },
+  });
+};
+
+export const useStartManualExecution = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (gnIdentifiers: string[] = []): Promise<ParentExecution> => {
+      const response = await dataAcquisitionClient.post(
+        "/v1/parent-executions/",
+        {
+          triggerType: "manual",
+          scheduleId: null,
+          occurrenceId: null,
+          gnIdentifiers,
+        },
+      );
+      return parentExecutionSchema.parse(response.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["parent-executions"] });
     },
   });
 };

@@ -15,7 +15,6 @@ from app.modules.discovery.public import (
     InvalidSearchRadius,
     NearbyFacility,
 )
-from app.modules.source_registry.public import InvalidCategoryAssignment
 from app.modules.scraping_jobs.application.ports import (
     FacilityDiscoveryPort,
     FacilityPersistencePort,
@@ -37,6 +36,7 @@ from app.modules.scraping_jobs.infrastructure.facility_discovery_adapter import 
 from app.modules.scraping_jobs.infrastructure.facility_persistence_adapter import (
     SourceRegistryFacilityPersistenceAdapter,
 )
+from app.modules.source_registry.public import InvalidCategoryAssignment
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 

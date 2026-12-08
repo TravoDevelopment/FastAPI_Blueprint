@@ -134,3 +134,63 @@ export type GnSuggestion = z.infer<typeof gnSuggestionSchema>;
 export const gnSuggestionListSchema = z.object({
   results: z.array(gnSuggestionSchema),
 });
+
+export const scheduleFrequencySchema = z.literal("weekly");
+export type ScheduleFrequency = z.infer<typeof scheduleFrequencySchema>;
+
+export const scrapingScheduleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  frequency: scheduleFrequencySchema,
+  intervalDays: z.number(),
+  nextRunAt: z.string(),
+  gnIdentifiers: z.array(z.string()).default([]),
+  isEnabled: z.boolean(),
+  isDeleted: z.boolean(),
+  createdAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+export type ScrapingSchedule = z.infer<typeof scrapingScheduleSchema>;
+
+export const scrapingScheduleListSchema = z.object({
+  items: z.array(scrapingScheduleSchema),
+  totalCount: z.number(),
+});
+export type ScrapingScheduleList = z.infer<typeof scrapingScheduleListSchema>;
+
+export const triggerTypeSchema = z.enum(["scheduled", "manual"]);
+export type TriggerType = z.infer<typeof triggerTypeSchema>;
+
+export const parentExecutionStatusSchema = z.enum([
+  "discovering",
+  "running",
+  "succeeded",
+  "partial_failed",
+  "failed",
+  "cancelled",
+]);
+export type ParentExecutionStatus = z.infer<typeof parentExecutionStatusSchema>;
+
+export const parentExecutionSchema = z.object({
+  id: z.string(),
+  triggerType: triggerTypeSchema,
+  status: parentExecutionStatusSchema,
+  scheduleId: z.string().nullable(),
+  occurrenceId: z.string().nullable(),
+  gnIdentifiers: z.array(z.string()).default([]),
+  discoveryCompleted: z.boolean(),
+  createdAt: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  totalCount: z.number(),
+  succeededCount: z.number(),
+  failedCount: z.number(),
+  cancelledCount: z.number(),
+});
+export type ParentExecution = z.infer<typeof parentExecutionSchema>;
+
+export const parentExecutionListSchema = z.object({
+  items: z.array(parentExecutionSchema),
+  totalCount: z.number(),
+});
+export type ParentExecutionList = z.infer<typeof parentExecutionListSchema>;

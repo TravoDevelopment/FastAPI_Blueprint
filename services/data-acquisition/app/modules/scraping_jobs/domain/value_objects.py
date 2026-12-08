@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -122,3 +123,21 @@ class ChildExecutionSummary:
     failed_count: int
     cancelled_count: int
     status: ParentExecutionStatus
+
+
+@dataclass(frozen=True, slots=True)
+class GnIdentifiers:
+    """Normalized, deduplicated GN-division identifiers (empty means all GN divisions)."""
+
+    values: tuple[str, ...] = ()
+
+    @classmethod
+    def from_iterable(cls, gn_identifiers: Iterable[str] | None) -> "GnIdentifiers":
+        if not gn_identifiers:
+            return cls(())
+        seen: list[str] = []
+        for raw in gn_identifiers:
+            cleaned = raw.strip()
+            if cleaned and cleaned not in seen:
+                seen.append(cleaned)
+        return cls(tuple(seen))
