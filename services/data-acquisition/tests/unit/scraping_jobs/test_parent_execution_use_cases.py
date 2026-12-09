@@ -40,7 +40,7 @@ async def test_discover_and_create_jobs_from_database_cross_product(
 ) -> None:
     """Every destination x every active facility category becomes one queued job."""
     parent_repository, job_repository, occurrence_repository, events, snapshot_repository = repositories
-    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, at=NOW)
+    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, gn_identifiers=("GN-001",), at=NOW)
     parent_repository.get.return_value = parent
 
     sigiriya_id = uuid4()
@@ -116,7 +116,7 @@ async def test_discover_and_create_jobs_from_database_empty_snapshot(
 ) -> None:
     """An empty snapshot creates no jobs but still completes discovery."""
     parent_repository, job_repository, occurrence_repository, events, snapshot_repository = repositories
-    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, at=NOW)
+    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, gn_identifiers=("GN-001",), at=NOW)
     parent_repository.get.return_value = parent
     snapshot_repository.get_discovery_snapshot.return_value = []
 
@@ -140,7 +140,7 @@ async def test_reconcile_summary_with_no_children_succeeds(
     repositories: tuple[AsyncMock, AsyncMock, AsyncMock, AsyncMock, AsyncMock],
 ) -> None:
     parent_repository, job_repository, occurrence_repository, events, snapshot_repository = repositories
-    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, at=NOW)
+    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, gn_identifiers=("GN-001",), at=NOW)
     parent.discovery_completed = True
     parent_repository.get.return_value = parent
     job_repository.list_by_parent.return_value = []

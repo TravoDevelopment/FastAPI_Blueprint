@@ -16,7 +16,7 @@ NOW = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
 
 def _parent_with_two_jobs() -> tuple[ScrapingJob, ScrapingJob]:
-    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, at=NOW)
+    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, gn_identifiers=("GN-001",), at=NOW)
     snapshot = [
         DiscoverySnapshotItem(
             destination_id=uuid4(),

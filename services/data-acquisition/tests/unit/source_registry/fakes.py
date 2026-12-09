@@ -132,6 +132,9 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
             raise InvalidFacilityLink("Facility is already linked to this destination")
         self.links[key] = deepcopy(link)
 
+    async def link_exists(self, *, destination_id: UUID, facility_id: UUID) -> bool:
+        return (destination_id, facility_id) in self.links
+
     async def add_source_reference(self, source: SourceReference) -> None:
         if await self.source_reference_exists(
             url=source.url,
@@ -287,7 +290,7 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
         # Mirror the real adapter: every destination x every facility-type category.
         facility_categories = sorted(
             (
-                (cid, code, code.title())
+                (cid, code, code.capitalize())
                 for code, (cid, ctype) in self.category_codes.items()
                 if ctype is CategoryType.FACILITY
             ),
@@ -295,7 +298,11 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
         )
         allowed = set(gn_identifiers) if gn_identifiers else None
         destinations = sorted(
-            (d for d in self.destinations.values() if allowed is None or d.gn_identifier in allowed),
+            (
+                d
+                for d in self.destinations.values()
+                if (allowed is None or d.gn_identifier in allowed) and d.status is RecordStatus.APPROVED
+            ),
             key=lambda d: (d.name.value.casefold(), d.id),
         )
         return [

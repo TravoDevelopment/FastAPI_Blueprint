@@ -2344,7 +2344,7 @@
 
 | URL | Method | Auth Required | Description |
 | :--- | :--- | :--- | :--- |
-| `/v1/source-registry/facility-category-snapshot` | GET | True (`listFacilityCategorySnapshot`) | Read-only snapshot pairing every destination with every facility-type category. Writes nothing. |
+| `/v1/source-registry/facility-category-snapshot` | GET | True (`listFacilityCategorySnapshot`) | Read-only snapshot pairing each `approved` destination (optionally filtered by GN division) with every active facility-type category. Writes nothing. |
 
 > **Path and query parameters:** none. No request body.
 >
@@ -2352,7 +2352,7 @@
 > GET /v1/source-registry/facility-category-snapshot
 > ```
 >
-> **Response** (`200`): `{ "snapshots": [ { "destinationId": "...", "destinationName": "Sigiriya", "facilityCategoryId": "...", "facilityCategoryName": "Accommodation" } ], "totalCount": 24 }`. Every destination is paired with each category whose `type` is `facility`; destination-type categories are ignored. Ordered by destination name, then category name.
+> **Response** (`200`): `{ "snapshots": [ { "destinationId": "...", "destinationName": "Sigiriya", "facilityCategoryId": "...", "facilityCategoryName": "Accommodation" } ], "totalCount": 24 }`. Each destination that is not `rejected` or `archived` is paired with each active category whose `type` is `facility`; destination-type categories are ignored. Ordered by destination name, then category name.
 </details>
 
 ### <a id="update-source"></a>Update Source
@@ -2363,6 +2363,32 @@
 | URL | Method | Auth Required | Description |
 | --- | --- | --- | --- |
 | `/v1/sources/{source_id}` | PATCH | Yes, bearer token and `updateSource` grant | Update the supplied details and record the authenticated actor as `updatedBy`. |
+### Scheduled vs Manual Execution Flow
+
+| Aspect | Scheduled Execution | Manual Execution (`POST /v1/parent-executions/` or `:run-now`) |
+| :--- | :--- | :--- |
+| **Trigger & Scope** | Enabled `ScrapingSchedule` with mandatory `gnIdentifiers` (`min_length=1`). | Explicit `gnIdentifiers` on `POST /v1/parent-executions/` or copied from `schedule.gnIdentifiers` via `:run-now` (admin-only). |
+| **Occurrence Lifecycle** | `dispatch_due_schedules` creates one `ScheduleOccurrence` per due slot and advances `next_run_at` to the next future occurrence (`> now`). `dispatch_due_occurrences` claims it and starts `ParentExecution`. | `ParentExecution` starts directly (`triggerType: "manual"`, `occurrenceId: null`); `:run-now` enqueues `execute_parent` on ARQ after commit. |
+| **Discovery & Execution** | `execute_scheduled` discovers `approved` destinations in `gnIdentifiers` × active facility categories, then runs child jobs sequentially in `EXECUTION_BATCH_SIZE = 10` transaction batches. | Same sequential discovery and execution; stops on retryable failure (`RETRYABLE_FAILURE`) until `dispatch_due_retries` resumes. |
+| **Reconciliation** | Updates `ParentExecution` summary counts and marks `ScheduleOccurrence` `completed` or `failed`. | `POST /v1/parent-executions/{parent_execution_id}:reconcile` recomputes summary counts from child jobs. |
+
+### Scraping Schedules & Parent Executions Endpoints
+
+| URL | Method | `operationId` (Access Control) | Grant |
+| :--- | :--- | :--- | :--- |
+| `/v1/scraping-schedules/` | GET / POST | `listAllScrapingSchedules` / `createScrapingSchedule` | `dataAcquisitionScrapingJobs` |
+| `/v1/scraping-schedules/{scraping_schedule_id}` | GET / DELETE | `getScrapingSchedule` / `deleteScrapingSchedule` | `dataAcquisitionScrapingJobs` |
+| `/v1/scraping-schedules/{scraping_schedule_id}:enable` | POST | `enableScrapingSchedule` | `dataAcquisitionScrapingJobs` |
+| `/v1/scraping-schedules/{scraping_schedule_id}:disable` | POST | `disableScrapingSchedule` | `dataAcquisitionScrapingJobs` |
+| `/v1/scraping-schedules/{scraping_schedule_id}:run-now` | POST | `runScrapingScheduleNow` | `dataAcquisitionScrapingJobsAdmin` (admin only) |
+| `/v1/scraping-schedules/{scraping_schedule_id}/occurrences` | POST | `createScheduleOccurrence` | `dataAcquisitionScrapingJobs` |
+| `/v1/schedule-occurrences/` / `/{id}` | GET | `listAllScheduleOccurrences` / `getScheduleOccurrence` | `dataAcquisitionScrapingJobs` |
+| `/v1/schedule-occurrences/{occurrence_id}:claim` | POST | `claimScheduleOccurrence` | `dataAcquisitionScrapingJobs` |
+| `/v1/parent-executions/` / `/{id}` | GET / POST | `listAllParentExecutions`, `startParentExecution`, `getParentExecution` | `dataAcquisitionScrapingJobs` |
+| `/v1/parent-executions/{parent_execution_id}/scraping-jobs` | GET / POST | `listScrapingJobsByParentExecution` / `discoverAndCreateScrapingJobs` | `dataAcquisitionScrapingJobs` |
+| `/v1/parent-executions/{parent_execution_id}:execute` | POST | `executeParentExecution` | `dataAcquisitionScrapingJobs` |
+| `/v1/parent-executions/{parent_execution_id}:reconcile` | POST | `reconcileParentExecution` | `dataAcquisitionScrapingJobs` |
+
 ### <a id="list-all-scraping-jobs"></a>List All Scraping Jobs
 
 <details>

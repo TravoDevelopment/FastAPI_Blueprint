@@ -7,11 +7,15 @@ const mocks = vi.hoisted(() => ({
   useUser: vi.fn(),
   useScrapingSchedules: vi.fn(),
   useParentExecutions: vi.fn(),
+  useParentExecutionJobs: vi.fn(),
+  useGnSuggestions: vi.fn(),
   runNow: vi.fn(),
   enableSchedule: vi.fn(),
   disableSchedule: vi.fn(),
   createSchedule: vi.fn(),
+  deleteSchedule: vi.fn(),
   startManual: vi.fn(),
+  reconcileExecution: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -20,6 +24,8 @@ vi.mock("@/hooks/queries/user", () => ({ useUser: mocks.useUser }));
 vi.mock("@/hooks/queries/travel", () => ({
   useScrapingSchedules: mocks.useScrapingSchedules,
   useParentExecutions: mocks.useParentExecutions,
+  useParentExecutionJobs: mocks.useParentExecutionJobs,
+  useGnSuggestions: mocks.useGnSuggestions,
 }));
 vi.mock("@/hooks/mutations/travel", () => ({
   useRunScrapingScheduleNow: () => ({
@@ -38,8 +44,16 @@ vi.mock("@/hooks/mutations/travel", () => ({
     mutateAsync: mocks.createSchedule,
     isPending: false,
   }),
+  useDeleteScrapingSchedule: () => ({
+    mutateAsync: mocks.deleteSchedule,
+    isPending: false,
+  }),
   useStartManualExecution: () => ({
     mutateAsync: mocks.startManual,
+    isPending: false,
+  }),
+  useReconcileParentExecution: () => ({
+    mutateAsync: mocks.reconcileExecution,
     isPending: false,
   }),
 }));
@@ -102,10 +116,43 @@ describe("Schedules", () => {
     });
     mocks.useScrapingSchedules.mockReturnValue(schedulesQuery());
     mocks.useParentExecutions.mockReturnValue(executionsQuery());
+    mocks.useGnSuggestions.mockReturnValue({
+      data: [{ name: "Galle Face", gnIdentifier: "498A", dsd: "Colombo", district: "Colombo" }],
+      isLoading: false,
+    });
+    mocks.useParentExecutionJobs.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "job-1",
+            parentExecutionId: "abcdef1234567890",
+            sequence: 1,
+            destinationId: "dest-1",
+            placeName: "Sigiriya",
+            latitude: 7.95,
+            longitude: 80.76,
+            categoryId: "cat-1",
+            categoryCode: "ACCOMMODATION",
+            facilityCategoryName: "Hotel",
+            radiusMeters: 5000,
+            status: "succeeded",
+            resultReference: "facilities:3",
+            retryPolicy: { maxAttempts: 3, delaySeconds: 60 },
+            createdAt: "2026-01-01T10:00:00Z",
+            updatedAt: "2026-01-01T10:01:00Z",
+          },
+        ],
+        pageInfo: { page: 1, pageSize: 10, totalCount: 1 },
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
     mocks.runNow.mockResolvedValue(parentExecution);
     mocks.enableSchedule.mockResolvedValue(schedule);
     mocks.disableSchedule.mockResolvedValue(schedule);
     mocks.createSchedule.mockResolvedValue(schedule);
+    mocks.deleteSchedule.mockResolvedValue(undefined);
     mocks.startManual.mockResolvedValue(parentExecution);
   });
 
@@ -175,7 +222,7 @@ describe("Schedules", () => {
     });
   });
 
-  it("disables Run now for deleted schedules", () => {
+  it("hides deleted schedules from the list", () => {
     mocks.useScrapingSchedules.mockReturnValue(
       schedulesQuery([{ ...schedule, isDeleted: true }]),
     );
@@ -183,9 +230,29 @@ describe("Schedules", () => {
     render(<Schedules />);
 
     expect(
-      screen.getByRole("button", { name: "Run Weekly facilities now" }),
-    ).toBeDisabled();
-    expect(screen.getByText("deleted")).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Run Weekly facilities now" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("deleted")).not.toBeInTheDocument();
+  });
+
+  it("deletes a schedule after confirmation", async () => {
+    render(<Schedules />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete Weekly facilities" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete", exact: true }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.deleteSchedule).toHaveBeenCalledWith("schedule-1");
+    });
+    await waitFor(() => {
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        'Deleted "Weekly facilities".',
+      );
+    });
   });
 
   it("disables Run now for disabled schedules", () => {
@@ -211,5 +278,130 @@ describe("Schedules", () => {
     expect(screen.getAllByText("discovering")).toHaveLength(2);
     expect(screen.getAllByText("manual")).toHaveLength(2);
     expect(screen.getAllByText("0/0")).toHaveLength(2);
+  });
+
+  it("drills down into child jobs for a parent execution", () => {
+    render(<Schedules />);
+
+    fireEvent.click(screen.getByRole("button", { name: "View jobs" }));
+
+    expect(screen.getByText("Child jobs for run #abcdef12")).toBeInTheDocument();
+    expect(screen.getByText("Sigiriya")).toBeInTheDocument();
+    expect(screen.getByText("Hotel")).toBeInTheDocument();
+    expect(screen.getByText("facilities:3")).toBeInTheDocument();
+  });
+
+  it("reconciles a parent execution as administrator", async () => {
+    mocks.reconcileExecution.mockResolvedValue({
+      ...parentExecution,
+      status: "succeeded",
+    });
+    render(<Schedules />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
+
+    await waitFor(() => {
+      expect(mocks.reconcileExecution).toHaveBeenCalledWith(
+        "abcdef1234567890",
+      );
+    });
+    await waitFor(() => {
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "Reconciled run #abcdef12 (succeeded).",
+      );
+    });
+  });
+
+  it("requires at least one GN division and creates a schedule as admin", async () => {
+    mocks.createSchedule.mockResolvedValue({
+      ...schedule,
+      id: "schedule-new",
+      name: "Daily Colombo",
+      gnIdentifiers: ["498A"],
+    });
+    render(<Schedules />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    fireEvent.change(screen.getByLabelText("Schedule name"), {
+      target: { value: "Daily Colombo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Select at least one GN division.",
+    );
+    expect(mocks.createSchedule).not.toHaveBeenCalled();
+
+    const gnInput = screen.getByLabelText(/GN divisions/i);
+    fireEvent.change(gnInput, { target: { value: "498A" } });
+    fireEvent.keyDown(gnInput, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mocks.createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Daily Colombo",
+          intervalDays: 7,
+          gnIdentifiers: ["498A"],
+        }),
+      );
+    });
+  });
+
+  it("validates interval input to at least 1 day", () => {
+    render(<Schedules />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    const intervalInput = screen.getByLabelText("Interval (days)") as HTMLInputElement;
+    fireEvent.change(intervalInput, { target: { value: "0" } });
+
+    expect(intervalInput.value).toBe("1");
+  });
+
+  it("enables and disables a schedule", async () => {
+    mocks.disableSchedule.mockResolvedValue({ ...schedule, isEnabled: false });
+    mocks.enableSchedule.mockResolvedValue({ ...schedule, isEnabled: true });
+    const { rerender } = render(<Schedules />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Disable Weekly facilities" }),
+    );
+    await waitFor(() => {
+      expect(mocks.disableSchedule).toHaveBeenCalledWith("schedule-1");
+    });
+
+    mocks.useScrapingSchedules.mockReturnValue(
+      schedulesQuery([{ ...schedule, isEnabled: false }]),
+    );
+    rerender(<Schedules />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Enable Weekly facilities" }),
+    );
+    await waitFor(() => {
+      expect(mocks.enableSchedule).toHaveBeenCalledWith("schedule-1");
+    });
+  });
+
+  it("reconciles a stuck running execution", async () => {
+    mocks.useParentExecutions.mockReturnValue(
+      executionsQuery([{ ...parentExecution, status: "running" }]),
+    );
+    mocks.reconcileExecution.mockResolvedValue({
+      ...parentExecution,
+      status: "succeeded",
+    });
+    render(<Schedules />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
+
+    await waitFor(() => {
+      expect(mocks.reconcileExecution).toHaveBeenCalledWith(
+        "abcdef1234567890",
+      );
+    });
+    await waitFor(() => {
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "Reconciled run #abcdef12 (succeeded).",
+      );
+    });
   });
 });

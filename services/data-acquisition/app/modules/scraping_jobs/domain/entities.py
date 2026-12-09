@@ -37,6 +37,7 @@ from app.modules.scraping_jobs.domain.policies import (
     ensure_occurrence_can_fail,
     ensure_occurrence_can_start,
     ensure_parent_can_create_jobs,
+    ensure_parent_can_fail,
     ensure_parent_can_recompute_summary,
     ensure_parent_can_start,
     ensure_previous_jobs_finished,
@@ -233,16 +234,16 @@ class ScrapingSchedule:
         gn_identifiers: Iterable[str] = (),
     ) -> "ScrapingSchedule":
         if frequency is not ScheduleFrequency.WEEKLY:
-            raise ValueError("Only weekly schedules are supported")
-        if interval_days != 7:
-            raise ValueError("Weekly schedules must use an interval of 7 days")
+            raise ValueError("Only weekly recurrence is supported")
+        if not 1 <= interval_days <= 365:
+            raise ValueError("Schedule interval must be between 1 and 365 days")
         schedule = cls(
             id=uuid4(),
             name=name,
             frequency=frequency,
             interval_days=interval_days,
             next_run_at=next_run_at,
-            gn_identifiers=GnIdentifiers.from_iterable(gn_identifiers).values,
+            gn_identifiers=GnIdentifiers.require_from_iterable(gn_identifiers).values,
             created_at=at,
             updated_at=at,
         )
@@ -275,7 +276,11 @@ class ScrapingSchedule:
 
     def advance_next_run(self, *, at: datetime) -> None:
         ensure_schedule_can_advance(self)
-        self.next_run_at = self.next_run_at + timedelta(days=self.interval_days)
+        step = timedelta(days=self.interval_days)
+        next_run = self.next_run_at + step
+        while next_run <= at:
+            next_run += step
+        self.next_run_at = next_run
         self.updated_at = at
 
     # --- Events -----
@@ -390,7 +395,7 @@ class ParentExecution:
             status=ParentExecutionStatus.DISCOVERING,
             schedule_id=schedule_id,
             occurrence_id=occurrence_id,
-            gn_identifiers=GnIdentifiers.from_iterable(gn_identifiers).values,
+            gn_identifiers=GnIdentifiers.require_from_iterable(gn_identifiers).values,
             created_at=at,
             started_at=at,
         )
@@ -424,6 +429,12 @@ class ParentExecution:
         self.status = ParentExecutionStatus.RUNNING
         self.total_count = len(jobs)
         return jobs
+
+    def fail(self, *, at: datetime) -> None:
+        ensure_parent_can_fail(self)
+        self.status = ParentExecutionStatus.FAILED
+        self.completed_at = at
+        self._events.append(ParentExecutionCompleted(self.id, at))
 
     def recompute_child_summary(
         self,

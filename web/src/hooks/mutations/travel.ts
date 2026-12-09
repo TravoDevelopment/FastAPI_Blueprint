@@ -281,7 +281,6 @@ export interface CreateScrapingScheduleInput {
   intervalDays: number;
   gnIdentifiers?: string[];
 }
-
 export const useCreateScrapingSchedule = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -299,6 +298,20 @@ export const useCreateScrapingSchedule = () => {
         },
       );
       return scrapingScheduleSchema.parse(response.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });
+    },
+  });
+};
+
+export const useDeleteScrapingSchedule = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (scheduleId: string): Promise<void> => {
+      await dataAcquisitionClient.delete(
+        `/v1/scraping-schedules/${scheduleId}`,
+      );
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });
@@ -325,6 +338,24 @@ export const useStartManualExecution = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["parent-executions"] });
+    },
+  });
+};
+
+export const useReconcileParentExecution = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (parentExecutionId: string): Promise<ParentExecution> => {
+      const response = await dataAcquisitionClient.post(
+        `/v1/parent-executions/${parentExecutionId}:reconcile`,
+      );
+      return parentExecutionSchema.parse(response.data);
+    },
+    onSuccess: (_data, parentExecutionId) => {
+      queryClient.invalidateQueries({ queryKey: ["parent-executions"] });
+      queryClient.invalidateQueries({
+        queryKey: ["parent-execution-jobs", parentExecutionId],
+      });
     },
   });
 };

@@ -262,14 +262,23 @@
         "type": "object"
       },
       "CreateScrapingScheduleRequest": {
-        "description": "Request body for creating a disabled weekly schedule.",
+        "description": "Request body for creating a disabled recurring schedule.",
         "properties": {
           "frequency": {
             "$ref": "#/components/schemas/ScheduleFrequency",
             "default": "weekly"
           },
+          "gnIdentifiers": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Gnidentifiers",
+            "type": "array"
+          },
           "intervalDays": {
             "default": 7,
+            "maximum": 365.0,
             "minimum": 1.0,
             "title": "Intervaldays",
             "type": "integer"
@@ -1204,6 +1213,13 @@
             "title": "Failedcount",
             "type": "integer"
           },
+          "gnIdentifiers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gnidentifiers",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1266,6 +1282,7 @@
           "status",
           "scheduleId",
           "occurrenceId",
+          "gnIdentifiers",
           "discoveryCompleted",
           "createdAt",
           "startedAt",
@@ -1611,6 +1628,13 @@
           "frequency": {
             "$ref": "#/components/schemas/ScheduleFrequency"
           },
+          "gnIdentifiers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gnidentifiers",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1656,6 +1680,7 @@
           "frequency",
           "intervalDays",
           "nextRunAt",
+          "gnIdentifiers",
           "isEnabled",
           "isDeleted",
           "createdAt",
@@ -1964,6 +1989,14 @@
       "StartParentExecutionRequest": {
         "description": "Request body for starting a manual or scheduled parent execution.",
         "properties": {
+          "gnIdentifiers": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Gnidentifiers",
+            "type": "array"
+          },
           "occurrenceId": {
             "anyOf": [
               {

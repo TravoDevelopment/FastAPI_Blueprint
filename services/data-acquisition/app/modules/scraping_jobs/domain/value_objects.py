@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from app.modules.scraping_jobs.domain.exceptions import InvalidOccurrenceKey
+from app.modules.scraping_jobs.domain.exceptions import InvalidGnIdentifiers, InvalidOccurrenceKey
 
 
 class ScrapingJobStatus(StrEnum):
@@ -141,3 +141,10 @@ class GnIdentifiers:
             if cleaned and cleaned not in seen:
                 seen.append(cleaned)
         return cls(tuple(seen))
+
+    @classmethod
+    def require_from_iterable(cls, gn_identifiers: Iterable[str] | None) -> "GnIdentifiers":
+        parsed = cls.from_iterable(gn_identifiers)
+        if not parsed.values:
+            raise InvalidGnIdentifiers("At least one GN division identifier is required")
+        return parsed

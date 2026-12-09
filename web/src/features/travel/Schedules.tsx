@@ -1,26 +1,32 @@
 import {
   CalendarClock,
+  ChevronRight,
   History,
   Play,
   Plus,
   Power,
   RefreshCw,
+  Trash2,
   X,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { Modal } from "../../components/common/Modal";
 import { Pagination } from "../../components/common/Pagination";
 import { EmptyState } from "../../components/Empty";
 import {
   useCreateScrapingSchedule,
+  useDeleteScrapingSchedule,
   useDisableScrapingSchedule,
   useEnableScrapingSchedule,
+  useReconcileParentExecution,
   useRunScrapingScheduleNow,
   useStartManualExecution,
 } from "../../hooks/mutations/travel";
 import {
   useGnSuggestions,
+  useParentExecutionJobs,
   useParentExecutions,
   useScrapingSchedules,
 } from "../../hooks/queries/travel";
@@ -30,6 +36,8 @@ import { problemMessage } from "../../lib/problem";
 import type {
   ParentExecution,
   ParentExecutionStatus,
+  ScrapingJob,
+  ScrapingJobStatus,
   ScrapingSchedule,
 } from "../../models/travel";
 import { formatDate } from "../../utils/helper";
@@ -95,17 +103,25 @@ function formatGnScope(gnIdentifiers: string[]) {
   return gnIdentifiers.join(", ");
 }
 
+const jobStatusStyles: Record<ScrapingJobStatus, string> = {
+  queued: "bg-gray-100 text-gray-700",
+  scraping: "bg-brand-400/10 text-brand-500",
+  awaiting_review: "bg-orange-100 text-orange-700",
+  handing_off: "bg-brand-400/10 text-brand-500",
+  succeeded: "bg-green-100 text-green-700",
+  retryable_failure: "bg-orange-100 text-orange-700",
+  permanent_failure: "bg-red-100 text-red-700",
+  cancelled: "bg-gray-100 text-gray-500",
+  failed: "bg-red-100 text-red-700",
+};
+
 interface GnDivisionSelectorProps {
-  mode: "all" | "selected";
-  onModeChange: (mode: "all" | "selected") => void;
   selected: string[];
   onSelectedChange: (next: string[]) => void;
   idPrefix: string;
 }
 
 function GnDivisionSelector({
-  mode,
-  onModeChange,
   selected,
   onSelectedChange,
   idPrefix,
@@ -131,34 +147,19 @@ function GnDivisionSelector({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-xs font-bold uppercase tracking-wider text-gray-600">
-          GN divisions
+      <div className="flex flex-wrap items-center gap-2">
+        <label
+          htmlFor={`${idPrefix}-gn-input`}
+          className="text-xs font-bold uppercase tracking-wider text-gray-600"
+        >
+          GN divisions <span className="text-red-500">*</span>
+        </label>
+        <span className="text-xs text-gray-500">
+          Select at least one GN division
         </span>
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 cursor-pointer">
-          <input
-            type="radio"
-            name={`${idPrefix}-gn-mode`}
-            checked={mode === "all"}
-            onChange={() => onModeChange("all")}
-            className="accent-brand-600"
-          />
-          All GN divisions
-        </label>
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 cursor-pointer">
-          <input
-            type="radio"
-            name={`${idPrefix}-gn-mode`}
-            checked={mode === "selected"}
-            onChange={() => onModeChange("selected")}
-            className="accent-brand-600"
-          />
-          Selected GN divisions
-        </label>
       </div>
 
-      {mode === "selected" && (
-        <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
           <div className="relative">
             <input
               id={`${idPrefix}-gn-input`}
@@ -239,7 +240,6 @@ function GnDivisionSelector({
             </div>
           )}
         </div>
-      )}
     </div>
   );
 }
@@ -254,25 +254,33 @@ export function Schedules() {
   const startManualMutation = useStartManualExecution();
   const enableMutation = useEnableScrapingSchedule();
   const disableMutation = useDisableScrapingSchedule();
+  const deleteMutation = useDeleteScrapingSchedule();
+  const reconcileMutation = useReconcileParentExecution();
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(
     null,
   );
+  const [reconcilingExecutionId, setReconcilingExecutionId] = useState<
+    string | null
+  >(null);
+  const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(
+    null,
+  );
+  const [jobsPage, setJobsPage] = useState(1);
   const [page, setPage] = useState(1);
   const [togglingScheduleId, setTogglingScheduleId] = useState<string | null>(
     null,
   );
+  const [schedulePendingDelete, setSchedulePendingDelete] =
+    useState<ScrapingSchedule | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [scheduleName, setScheduleName] = useState("");
   const [nextRunAt, setNextRunAt] = useState(defaultNextRunLocal);
   const [intervalDays, setIntervalDays] = useState(7);
-  const [scheduleGnMode, setScheduleGnMode] = useState<"all" | "selected">(
-    "all",
-  );
   const [scheduleGnIds, setScheduleGnIds] = useState<string[]>([]);
 
   const [showManualForm, setShowManualForm] = useState(false);
-  const [manualGnMode, setManualGnMode] = useState<"all" | "selected">("all");
   const [manualGnIds, setManualGnIds] = useState<string[]>([]);
+  const jobsQuery = useParentExecutionJobs(selectedExecutionId, jobsPage, 10);
 
   const schedules = schedulesQuery.data ?? [];
   const runningExecutions = (executionsQuery.data ?? []).filter(
@@ -285,7 +293,8 @@ export function Schedules() {
       .filter((id): id is string => Boolean(id)),
   );
   const displayableSchedules = schedules.filter(
-    (schedule) => !runningExecutionScheduleIds.has(schedule.id),
+    (schedule) =>
+      !schedule.isDeleted && !runningExecutionScheduleIds.has(schedule.id),
   );
   const totalCount = displayableSchedules.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
@@ -342,6 +351,19 @@ export function Schedules() {
     }
   };
 
+  const handleDeleteSchedule = async () => {
+    if (!schedulePendingDelete) return;
+    const schedule = schedulePendingDelete;
+    try {
+      await deleteMutation.mutateAsync(schedule.id);
+      toast.success(`Deleted "${schedule.name}".`);
+    } catch (error) {
+      toast.error(
+        problemMessage(error, `Failed to delete "${schedule.name}".`),
+      );
+    }
+  };
+
   const handleCreateSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = scheduleName.trim();
@@ -354,10 +376,8 @@ export function Schedules() {
       toast.error("Please choose a valid next run date and time.");
       return;
     }
-    if (scheduleGnMode === "selected" && scheduleGnIds.length === 0) {
-      toast.error(
-        "Select at least one GN division or choose All GN divisions.",
-      );
+    if (scheduleGnIds.length === 0) {
+      toast.error("Select at least one GN division.");
       return;
     }
     try {
@@ -365,13 +385,12 @@ export function Schedules() {
         name: trimmed,
         nextRunAt: parsedDate.toISOString(),
         intervalDays,
-        gnIdentifiers: scheduleGnMode === "selected" ? scheduleGnIds : [],
+        gnIdentifiers: scheduleGnIds,
       });
       toast.success(`Created schedule "${created.name}".`);
       setScheduleName("");
       setNextRunAt(defaultNextRunLocal());
       setIntervalDays(7);
-      setScheduleGnMode("all");
       setScheduleGnIds([]);
       setShowCreateForm(false);
     } catch (error) {
@@ -381,25 +400,43 @@ export function Schedules() {
 
   const handleStartManualJob = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (manualGnMode === "selected" && manualGnIds.length === 0) {
-      toast.error(
-        "Select at least one GN division or choose All GN divisions.",
-      );
+    if (manualGnIds.length === 0) {
+      toast.error("Select at least one GN division.");
       return;
     }
     try {
-      const parent = await startManualMutation.mutateAsync(
-        manualGnMode === "selected" ? manualGnIds : [],
-      );
+      const parent = await startManualMutation.mutateAsync(manualGnIds);
       toast.success(
         `Started manual run #${parent.id.slice(0, 8)} (${parent.status}).`,
       );
-      setManualGnMode("all");
       setManualGnIds([]);
       setShowManualForm(false);
     } catch (error) {
       toast.error(problemMessage(error, "Failed to start manual job."));
     }
+  };
+
+  const handleReconcile = async (executionId: string) => {
+    setReconcilingExecutionId(executionId);
+    try {
+      const updated = await reconcileMutation.mutateAsync(executionId);
+      toast.success(
+        `Reconciled run #${updated.id.slice(0, 8)} (${updated.status}).`,
+      );
+    } catch (error) {
+      toast.error(problemMessage(error, "Failed to reconcile execution."));
+    } finally {
+      setReconcilingExecutionId(null);
+    }
+  };
+
+  const toggleExecutionDrillDown = (executionId: string) => {
+    if (selectedExecutionId === executionId) {
+      setSelectedExecutionId(null);
+      return;
+    }
+    setSelectedExecutionId(executionId);
+    setJobsPage(1);
   };
 
   return (
@@ -523,8 +560,6 @@ export function Schedules() {
             </div>
             <div className="md:col-span-4 pt-1">
               <GnDivisionSelector
-                mode={scheduleGnMode}
-                onModeChange={setScheduleGnMode}
                 selected={scheduleGnIds}
                 onSelectedChange={setScheduleGnIds}
                 idPrefix="schedule"
@@ -660,6 +695,19 @@ export function Schedules() {
                                   : schedule.isEnabled
                                     ? "Disable"
                                     : "Enable"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deleteMutation.isPending}
+                                onClick={() =>
+                                  setSchedulePendingDelete(schedule)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                aria-label={`Delete ${schedule.name}`}
+                                title="Delete this schedule"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
                               </button>
                             </div>
                           ) : (
@@ -838,8 +886,6 @@ export function Schedules() {
             className="rounded-xl border border-brand-200 bg-brand-50/40 p-4 flex flex-col gap-3"
           >
             <GnDivisionSelector
-              mode={manualGnMode}
-              onModeChange={setManualGnMode}
               selected={manualGnIds}
               onSelectedChange={setManualGnIds}
               idPrefix="manual"
@@ -880,13 +926,16 @@ export function Schedules() {
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                     STARTED
                   </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500 text-right">
+                    ACTIONS
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {executionsQuery.isLoading && (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="px-4 py-8 text-center text-gray-500"
                     >
                       Loading recent runs...
@@ -897,7 +946,11 @@ export function Schedules() {
                   recentExecutions.map((execution: ParentExecution) => (
                     <tr
                       key={execution.id}
-                      className="border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors"
+                      className={`border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors ${
+                        selectedExecutionId === execution.id
+                          ? "bg-brand-50/60"
+                          : ""
+                      }`}
                     >
                       <td className="px-4 py-3 font-mono text-xs text-gray-700">
                         #{execution.id.slice(0, 8)}
@@ -930,12 +983,52 @@ export function Schedules() {
                             )
                           : "—"}
                       </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleExecutionDrillDown(execution.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-400/10 text-brand-600 text-xs font-bold hover:bg-brand-400/20 transition-colors cursor-pointer"
+                          >
+                            <ChevronRight
+                              className={`w-3.5 h-3.5 transition-transform ${
+                                selectedExecutionId === execution.id
+                                  ? "rotate-90"
+                                  : ""
+                              }`}
+                            />
+                            {selectedExecutionId === execution.id
+                              ? "Hide jobs"
+                              : "View jobs"}
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              disabled={reconcilingExecutionId === execution.id}
+                              onClick={() => handleReconcile(execution.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 disabled:opacity-40 transition-colors cursor-pointer"
+                              title="Recompute parent execution summary from child jobs"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  reconcilingExecutionId === execution.id
+                                    ? "animate-spin"
+                                    : ""
+                                }`}
+                              />
+                              {reconcilingExecutionId === execution.id
+                                ? "Reconciling..."
+                                : "Reconcile"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 {!executionsQuery.isLoading &&
                   recentExecutions.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center">
+                      <td colSpan={7} className="px-4 py-12 text-center">
                         <EmptyState
                           message="No runs yet."
                           subMessage="Run a schedule to see its execution history here."
@@ -947,7 +1040,139 @@ export function Schedules() {
             </table>
           </div>
         </div>
+
+        {selectedExecutionId && (
+          <div className="rounded-xl border border-brand-200 bg-brand-50/30 p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-brand-600">
+                Child jobs for run #{selectedExecutionId.slice(0, 8)}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedExecutionId(null)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-gray-500 hover:text-gray-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                Close
+              </button>
+            </div>
+            <div className="rounded-xl border border-brand-200/50 bg-white overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-brand-100/50 bg-brand-50/40">
+                      <th className="px-3 py-2 font-bold uppercase tracking-wider text-gray-500">
+                        #
+                      </th>
+                      <th className="px-3 py-2 font-bold uppercase tracking-wider text-gray-500">
+                        DESTINATION
+                      </th>
+                      <th className="px-3 py-2 font-bold uppercase tracking-wider text-gray-500">
+                        CATEGORY
+                      </th>
+                      <th className="px-3 py-2 font-bold uppercase tracking-wider text-gray-500">
+                        STATUS
+                      </th>
+                      <th className="px-3 py-2 font-bold uppercase tracking-wider text-gray-500">
+                        RESULT
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {jobsQuery.isLoading && (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-3 py-6 text-center text-gray-500"
+                        >
+                          Loading child jobs...
+                        </td>
+                      </tr>
+                    )}
+                    {jobsQuery.isError && (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-3 py-6 text-center text-red-600"
+                        >
+                          {problemMessage(
+                            jobsQuery.error,
+                            "Failed to load child jobs.",
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    {!jobsQuery.isLoading &&
+                      !jobsQuery.isError &&
+                      (jobsQuery.data?.items ?? []).map((job: ScrapingJob) => (
+                        <tr
+                          key={job.id}
+                          className="border-b border-brand-100/40 last:border-b-0"
+                        >
+                          <td className="px-3 py-2 font-mono text-gray-500">
+                            {job.sequence}
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-brand-600">
+                            {job.placeName}
+                          </td>
+                          <td className="px-3 py-2 text-gray-700">
+                            {job.facilityCategoryName}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                jobStatusStyles[job.status]
+                              }`}
+                            >
+                              {job.status.replace(/_/g, " ")}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 font-mono text-gray-600">
+                            {job.resultReference ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    {!jobsQuery.isLoading &&
+                      !jobsQuery.isError &&
+                      (jobsQuery.data?.items.length ?? 0) === 0 && (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="px-3 py-6 text-center text-gray-500"
+                          >
+                            No child jobs found for this execution.
+                          </td>
+                        </tr>
+                      )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {(jobsQuery.data?.pageInfo.totalCount ?? 0) > 10 && (
+              <Pagination
+                currentPage={jobsPage}
+                totalCount={jobsQuery.data?.pageInfo.totalCount ?? 0}
+                pageSize={10}
+                onPageChange={setJobsPage}
+              />
+            )}
+          </div>
+        )}
       </section>
+
+      <Modal
+        isOpen={schedulePendingDelete !== null}
+        onClose={() => setSchedulePendingDelete(null)}
+        onConfirm={handleDeleteSchedule}
+        title="Delete schedule"
+        description={
+          schedulePendingDelete
+            ? `Delete "${schedulePendingDelete.name}"? Its run history is kept, but it will stop running.`
+            : ""
+        }
+        confirmLabel="Delete"
+        variant="danger"
+      />
     </main>
   );
 }

@@ -89,6 +89,7 @@ class ScrapingJobsContainer(containers.DeclarativeContainer):
         events=events,
         discovery_snapshot_repository=discovery_snapshot_repository,
         job_use_cases=use_cases,
+        schedule_repository=scraping_schedule_repository,
     )
     run_schedule_now_use_cases = providers.Factory(
         RunScrapingScheduleNow,

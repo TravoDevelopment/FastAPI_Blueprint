@@ -30,13 +30,13 @@ ScheduleNameText = Annotated[str, StringConstraints(strip_whitespace=True, min_l
 
 
 class CreateScrapingScheduleRequest(CamelModel):
-    """Request body for creating a disabled weekly schedule."""
+    """Request body for creating a disabled recurring schedule."""
 
     name: ScheduleNameText
     next_run_at: AwareDatetime
     frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY
-    interval_days: int = Field(default=7, ge=1)
-    gn_identifiers: list[NonBlankString] = Field(default_factory=list)
+    interval_days: int = Field(default=7, ge=1, le=365)
+    gn_identifiers: list[NonBlankString] = Field(min_length=1)
 
 
 class StartParentExecutionRequest(CamelModel):
@@ -45,7 +45,7 @@ class StartParentExecutionRequest(CamelModel):
     trigger_type: TriggerType
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
-    gn_identifiers: list[NonBlankString] = Field(default_factory=list)
+    gn_identifiers: list[NonBlankString] = Field(min_length=1)
 
 
 class ClaimScheduleOccurrenceRequest(CamelModel):

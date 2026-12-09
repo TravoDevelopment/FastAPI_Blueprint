@@ -114,6 +114,11 @@ def ensure_parent_can_start(
         raise InvalidParentExecutionState("A scheduled execution requires a schedule")
 
 
+def ensure_parent_can_fail(parent: "ParentExecution") -> None:
+    if is_parent_execution_terminal(parent.status):
+        raise InvalidParentExecutionState("Terminal parent executions cannot fail")
+
+
 def ensure_parent_can_create_jobs(parent: "ParentExecution") -> None:
     if parent.status is not ParentExecutionStatus.DISCOVERING:
         raise InvalidParentExecutionState("Child jobs require a discovery snapshot")

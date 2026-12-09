@@ -26,6 +26,7 @@ async def test_create_schedule_occurrence_uses_nested_schedule_path(client: Clie
         json={
             "name": "Occurrence API test",
             "nextRunAt": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+            "gnIdentifiers": ["GN-001"],
         },
     )
     assert created_schedule.status_code == 201, created_schedule.text
@@ -48,6 +49,7 @@ async def _create_schedule(http: AsyncClient) -> dict[str, object]:
         json={
             "name": "Read endpoints test",
             "nextRunAt": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+            "gnIdentifiers": ["GN-001"],
         },
     )
     assert created.status_code == 201, created.text
@@ -94,7 +96,10 @@ async def test_list_and_get_schedule_occurrences(client: ClientFactory) -> None:
 async def test_list_and_get_parent_executions(client: ClientFactory) -> None:
     """Parent executions can be listed and fetched by id."""
     http = await client(user_id=uuid4())
-    created = await http.post(PARENT_EXECUTIONS, json={"triggerType": "manual"})
+    created = await http.post(
+        PARENT_EXECUTIONS,
+        json={"triggerType": "manual", "gnIdentifiers": ["GN-001"]},
+    )
     assert created.status_code == 201, created.text
     parent = created.json()
 
@@ -148,3 +153,64 @@ async def test_run_now_is_admin_only_and_queues_a_parent_execution(
     fetched = await admin_http.get(f"{PARENT_EXECUTIONS}{body['id']}")
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["id"] == body["id"]
+
+
+async def test_scraping_schedules_and_parent_executions_enforce_access_control(
+    client: ClientFactory,
+    deny_access: Callable[[], None],
+) -> None:
+    """Anonymous callers get 401 and ungranted authenticated callers get 403."""
+    anon_http = await client()
+    assert (await anon_http.get(SCHEDULES)).status_code == 401
+    assert (await anon_http.get(PARENT_EXECUTIONS)).status_code == 401
+
+    deny_access()
+    user_http = await client(user_id=uuid4(), role="user")
+    assert (await user_http.get(SCHEDULES)).status_code == 403
+    assert (
+        await user_http.post(PARENT_EXECUTIONS, json={"triggerType": "manual", "gnIdentifiers": ["GN-001"]})
+    ).status_code == 403
+
+
+async def test_scheduled_end_to_end_occurrence_claim_discover_and_reconcile(
+    client: ClientFactory,
+) -> None:
+    """Create schedule -> enable -> create occurrence -> claim -> discover -> list jobs -> reconcile."""
+    http = await client(user_id=uuid4())
+    created_schedule = await http.post(
+        SCHEDULES,
+        json={
+            "name": "Scheduled E2E",
+            "nextRunAt": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+            "gnIdentifiers": ["GN-E2E"],
+        },
+    )
+    assert created_schedule.status_code == 201, created_schedule.text
+    schedule_id = created_schedule.json()["id"]
+
+    assert (await http.post(f"{SCHEDULES}{schedule_id}:enable")).status_code == 200
+
+    occ_resp = await http.post(f"{SCHEDULES}{schedule_id}/occurrences")
+    assert occ_resp.status_code == 201, occ_resp.text
+    occurrence_id = occ_resp.json()["id"]
+
+    claim_resp = await http.post(
+        f"{OCCURRENCES}{occurrence_id}:claim",
+        json={"scheduleId": schedule_id},
+    )
+    assert claim_resp.status_code == 201, claim_resp.text
+    parent = claim_resp.json()
+    assert parent["triggerType"] == "scheduled"
+    assert parent["gnIdentifiers"] == ["GN-E2E"]
+    parent_id = parent["id"]
+
+    discover_resp = await http.post(f"{PARENT_EXECUTIONS}{parent_id}/scraping-jobs")
+    assert discover_resp.status_code == 201, discover_resp.text
+
+    jobs_resp = await http.get(f"{PARENT_EXECUTIONS}{parent_id}/scraping-jobs")
+    assert jobs_resp.status_code == 200, jobs_resp.text
+    assert jobs_resp.json()["pageInfo"]["totalCount"] == 0
+
+    reconcile_resp = await http.post(f"{PARENT_EXECUTIONS}{parent_id}:reconcile")
+    assert reconcile_resp.status_code == 200, reconcile_resp.text
+    assert reconcile_resp.json()["status"] == "succeeded"

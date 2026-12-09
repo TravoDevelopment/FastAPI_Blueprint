@@ -4,6 +4,9 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import pytest
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
+
 from app.modules.discovery.public import (
     Coordinates as DiscoveryCoordinates,
 )
@@ -16,11 +19,13 @@ from app.modules.discovery.public import (
     NearbyFacility,
 )
 from app.modules.scraping_jobs.application.ports import (
+    FacilityConstraintViolation,
     FacilityDiscoveryPort,
     FacilityPersistencePort,
     JobAttemptRepository,
     ParentExecutionRepository,
     ScrapingJobRepository,
+    TransientFacilityPersistenceError,
 )
 from app.modules.scraping_jobs.application.use_cases import ParentExecutionUseCases, ScrapingJobUseCases
 from app.modules.scraping_jobs.domain.entities import DiscoverySnapshotItem, JobAttempt, ParentExecution, ScrapingJob
@@ -42,7 +47,7 @@ NOW = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
 
 def _job(place_name: str = "Kandy") -> ScrapingJob:
-    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, at=NOW)
+    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, gn_identifiers=("GN-001",), at=NOW)
     snapshot = [
         DiscoverySnapshotItem(
             destination_id=uuid4(),
@@ -171,15 +176,29 @@ async def test_execute_invalid_discovery_input_is_permanent_failure() -> None:
     assert harness.attempts[0].error_code == "invalid_discovery_input"
 
 
-async def test_execute_persistence_failure_is_permanent() -> None:
+async def test_execute_unknown_persistence_failure_surfaces_for_retry() -> None:
     job = _job()
     harness = _Harness(job)
     harness.persistence.persist_facilities.side_effect = RuntimeError("db down")
 
+    with pytest.raises(RuntimeError, match="db down"):
+        await harness.use_cases().execute(job.id)
+
+    assert job.status is ScrapingJobStatus.SCRAPING
+    assert harness.attempts[0].status is JobAttemptStatus.RUNNING
+
+
+async def test_execute_transient_persistence_failure_is_retryable() -> None:
+    job = _job()
+    harness = _Harness(job)
+    harness.persistence.persist_facilities.side_effect = TransientFacilityPersistenceError("connection reset")
+
     result = await harness.use_cases().execute(job.id)
 
-    assert result.status is ScrapingJobStatus.PERMANENT_FAILURE
-    assert harness.attempts[0].error_code == "facility_persistence_failed"
+    assert result.status is ScrapingJobStatus.RETRYABLE_FAILURE
+    assert harness.attempts[0].status is JobAttemptStatus.RETRYABLE_FAILURE
+    assert harness.attempts[0].error_code == "transient_persistence_failure"
+    assert harness.attempts[0].next_retry_at is not None
 
 
 async def test_execute_exhausted_retries_become_permanent() -> None:
@@ -305,8 +324,63 @@ async def test_persistence_adapter_retries_with_job_category_when_candidate_code
     assert facility_command.category_ids == (job_category_id,)
 
 
+async def test_persistence_adapter_maps_database_errors_to_transient_failure() -> None:
+    job = _job()
+    source_registry = AsyncMock()
+    source_registry.resolve_category_ids.return_value = (uuid4(),)
+    source_registry.ensure_facility.side_effect = OperationalError("INSERT", {}, Exception("connection lost"))
+    adapter = SourceRegistryFacilityPersistenceAdapter(source_registry)
+
+    with pytest.raises(TransientFacilityPersistenceError):
+        await adapter.persist_facilities(job, [_nearby()])
+
+
+async def test_persistence_adapter_translates_integrity_errors_to_constraint_violation() -> None:
+    job = _job()
+    source_registry = AsyncMock()
+    source_registry.resolve_category_ids.return_value = (uuid4(),)
+    source_registry.ensure_facility.side_effect = IntegrityError("INSERT", {}, Exception("duplicate"))
+    adapter = SourceRegistryFacilityPersistenceAdapter(source_registry)
+
+    with pytest.raises(FacilityConstraintViolation):
+        await adapter.persist_facilities(job, [_nearby()])
+
+
+async def test_persistence_adapter_propagates_programming_errors() -> None:
+    job = _job()
+    source_registry = AsyncMock()
+    source_registry.resolve_category_ids.return_value = (uuid4(),)
+    source_registry.ensure_facility.side_effect = ProgrammingError("SELECT", {}, Exception("syntax error"))
+    adapter = SourceRegistryFacilityPersistenceAdapter(source_registry)
+
+    with pytest.raises(ProgrammingError):
+        await adapter.persist_facilities(job, [_nearby()])
+
+
+async def test_execute_constraint_violation_is_permanent_failure() -> None:
+    job = _job()
+    harness = _Harness(job)
+    harness.persistence.persist_facilities.side_effect = FacilityConstraintViolation("constraint violated")
+
+    result = await harness.use_cases().execute(job.id)
+
+    assert result.status is ScrapingJobStatus.PERMANENT_FAILURE
+    assert harness.attempts[0].error_code == "facility_constraint_violation"
+
+
+async def test_execute_programming_error_propagates_without_permanent_failure() -> None:
+    job = _job()
+    harness = _Harness(job)
+    harness.persistence.persist_facilities.side_effect = ProgrammingError("SELECT", {}, Exception("syntax error"))
+
+    with pytest.raises(ProgrammingError):
+        await harness.use_cases().execute(job.id)
+
+    assert job.status is ScrapingJobStatus.SCRAPING
+
+
 def _parent_and_jobs() -> tuple[ParentExecution, ScrapingJob, ScrapingJob]:
-    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, at=NOW)
+    parent = ParentExecution.start(trigger_type=TriggerType.MANUAL, gn_identifiers=("GN-001",), at=NOW)
     snapshot = [
         DiscoverySnapshotItem(
             destination_id=uuid4(),

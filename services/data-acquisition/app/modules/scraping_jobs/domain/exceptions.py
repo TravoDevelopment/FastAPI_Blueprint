@@ -87,3 +87,7 @@ class InvalidOccurrenceKey(UnprocessableError):
 
 class InvalidAttemptNumber(UnprocessableError):
     code = "invalid_attempt_number"
+
+
+class InvalidGnIdentifiers(UnprocessableError):
+    code = "invalid_gn_identifiers"

@@ -401,6 +401,7 @@ erDiagram
 | `status` | `VARCHAR(32)` | Not Null, indexed | Stores discovery and aggregate execution state. |
 | `schedule_id` | `UUID` | Nullable FK to `scraping_schedules.id`, `ON DELETE SET NULL`, indexed | Links scheduled runs to their schedule while retaining execution history if a schedule is removed. |
 | `occurrence_id` | `UUID` | Nullable FK to `schedule_occurrences.id`, `ON DELETE SET NULL` | Records the occurrence that initiated the run, when applicable. |
+| `gn_identifiers` | `JSONB` | Not Null, default `'[]'::jsonb` | Mandatory GN division identifiers scoping scheduled/manual runs. |
 | `discovery_completed` | `BOOLEAN` | Not Null, default `false` | Distinguishes discovery in progress from the child-job execution phase. |
 | `started_at` | `TIMESTAMPTZ` | Nullable | Captures when execution started. |
 | `completed_at` | `TIMESTAMPTZ` | Nullable | Captures terminal completion time for duration and operational reporting. |
@@ -448,5 +449,10 @@ erDiagram
 | `schedule_id` | `UUID` | Not Null FK to `scraping_schedules.id`, `ON DELETE CASCADE`, indexed | Associates the occurrence with the schedule that generated it. |
 | `occurrence_key` | `TEXT` | Not Null, unique with `schedule_id` | Provides an idempotency key so the same schedule slot cannot be persisted twice. |
 | `due_at` | `TIMESTAMPTZ` | Not Null | Stores the scheduled time represented by this occurrence. |
-| `status` | `VARCHAR(24)` | Not Null | Persists pending, claimed, processing, completed, or failed state. |
+| `status` | `VARCHAR(24)` | Not Null, indexed (`ix_schedule_occurrences_status_due_at` with `due_at`) | Persists pending, claimed, processing, completed, or failed state. |
 | `parent_execution_id` | `UUID` | Nullable FK to `parent_executions.id`, `ON DELETE SET NULL`, indexed | Links an occurrence to its claimed execution while preserving the occurrence if that execution is removed. |
+
+### Phase 3 Index & Constraint Notes (`data_acquisition` schema)
+
+- **Query indexes verified with `EXPLAIN ANALYZE`:** `ix_schedule_occurrences_status_due_at` on `schedule_occurrences(status, due_at)`, `ix_parent_executions_status` on `parent_executions(status)`, `ix_scraping_jobs_status` on `scraping_jobs(status)`, and `ix_job_attempts_next_retry_at` on `job_attempts(next_retry_at)` are already present and used by the scheduler/retry queries; no additional index migration is required.
+- **Duplicate prevention constraints:** `facilities` enforces `uq_facilities_name_coords` (`name_key`, `latitude`, `longitude`), `destination_facilities` enforces its composite primary key (`destination_id`, `facility_id`), and `source_references` enforces partial unique indexes `uq_source_references_dest_url` and `uq_source_references_fac_url`. Expected concurrent duplicates are handled idempotently using nested savepoints (`begin_nested()`) or `ON CONFLICT DO NOTHING`.

@@ -47,6 +47,7 @@ def _schedule(*, is_enabled: bool, is_deleted: bool = False) -> ScrapingSchedule
         frequency=ScheduleFrequency.WEEKLY,
         interval_days=7,
         next_run_at=NEXT_RUN_AT,
+        gn_identifiers=("GN-001",),
         is_enabled=is_enabled,
         is_deleted=is_deleted,
     )

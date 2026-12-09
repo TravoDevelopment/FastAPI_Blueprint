@@ -9,6 +9,7 @@ Background worker (ARQ on Redis). Run with:  uv run arq app.worker.WorkerSetting
 Every task opens its own unit of work (`db.session_scope()`), never sharing a transaction with a request.
 """
 
+import asyncio
 from typing import Any
 from uuid import UUID
 
@@ -21,6 +22,8 @@ from app.container import Container
 from app.core.config import config
 from app.core.logging import logger
 from app.modules.scraping_jobs.domain.exceptions import PreviousJobNotFinished
+from app.modules.scraping_jobs.domain.policies import is_parent_execution_terminal
+from app.modules.scraping_jobs.domain.value_objects import ScrapingJobStatus
 
 setup_logging(
     service=config.SERVICE_NAME,
@@ -28,6 +31,9 @@ setup_logging(
     environment=config.ENVIRONMENT,
     level=config.LOG_LEVEL,
 )
+
+MAX_TRIES = 3
+EXECUTION_BATCH_SIZE = 10
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -69,7 +75,7 @@ async def dispatch_due_retries(ctx: dict[str, Any]) -> int:
     for job_id in job_ids:
         try:
             async with container.db().session_scope():
-                await container.scraping_jobs.use_cases().execute(job_id)
+                await container.scraping_jobs.parent_execution_use_cases().execute_retry(job_id)
         except PreviousJobNotFinished:
             logger.info("retry_blocked_by_previous_job", scraping_job_id=str(job_id))
     return len(job_ids)
@@ -78,8 +84,42 @@ async def dispatch_due_retries(ctx: dict[str, Any]) -> int:
 async def execute_parent(ctx: dict[str, Any], parent_id: str) -> None:
     """Runs discovery once, executes the sequential child loop, and closes the occurrence."""
     container: Container = ctx["container"]
-    async with container.db().session_scope():
-        await container.scraping_jobs.parent_execution_use_cases().execute_scheduled(UUID(parent_id))
+    parent_uuid = UUID(parent_id)
+    try:
+        while True:
+            async with container.db().session_scope():
+                parent = await container.scraping_jobs.parent_execution_use_cases().execute_scheduled(
+                    parent_uuid,
+                    batch_size=EXECUTION_BATCH_SIZE,
+                )
+            if is_parent_execution_terminal(parent.status):
+                break
+            async with container.db().session_scope():
+                jobs = await container.scraping_jobs.use_cases().list_by_parent(parent_uuid)
+            has_queued = any(job.status is ScrapingJobStatus.QUEUED for job in jobs)
+            has_retryable = any(job.status is ScrapingJobStatus.RETRYABLE_FAILURE for job in jobs)
+            if not has_queued or has_retryable:
+                break
+    except (Exception, asyncio.CancelledError):
+        job_try = int(ctx.get("job_try", 1))
+        if job_try >= MAX_TRIES:
+            logger.error(
+                "parent_execution_failed",
+                parent_execution_id=parent_id,
+                job_try=job_try,
+            )
+            try:
+                async with container.db().session_scope():
+                    await container.scraping_jobs.parent_execution_use_cases().fail_execution(
+                        parent_uuid,
+                        error_code="worker_execution_failed",
+                    )
+            except Exception:
+                logger.exception(
+                    "parent_execution_failure_recording_failed",
+                    parent_execution_id=parent_id,
+                )
+        raise
 
 
 class WorkerSettings:
@@ -92,7 +132,7 @@ class WorkerSettings:
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(config.REDIS_URL or "redis://localhost:6379/0")
-    max_tries = 3
+    max_tries = MAX_TRIES
     job_timeout = 1800
     keep_result = 3600
     health_check_interval = 30

@@ -33,7 +33,7 @@ def utc_now() -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class CreateScrapingScheduleCommand:
-    """Input for creating a weekly scraping schedule."""
+    """Input for creating a recurring scraping schedule."""
 
     name: str
     next_run_at: datetime
@@ -103,9 +103,9 @@ class ScrapingScheduleUseCases:
     async def create(self, command: CreateScrapingScheduleCommand) -> ScrapingSchedule:
         """Creates a disabled schedule; enabling is a separate state transition."""
         if command.frequency is not ScheduleFrequency.WEEKLY:
-            raise InvalidScheduleFrequency("Only weekly schedules are supported")
-        if command.interval_days != 7:
-            raise InvalidScheduleInterval("Weekly schedules must use an interval of 7")
+            raise InvalidScheduleFrequency("Only weekly recurrence is supported")
+        if not 1 <= command.interval_days <= 365:
+            raise InvalidScheduleInterval("Schedule interval must be between 1 and 365 days")
 
         schedule = ScrapingSchedule.create(
             name=ScheduleName(command.name),

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from app.core.logging import logger
 from app.modules.discovery.public import (
     DiscoveryProviderUnavailable,
     InvalidCategoryCode,
@@ -13,11 +14,13 @@ from app.modules.discovery.public import (
 )
 from app.modules.scraping_jobs.application.ports import (
     EventPublisher,
+    FacilityConstraintViolation,
     FacilityDiscoveryPort,
     FacilityPersistencePort,
     JobAttemptRepository,
     ScrapingJobPage,
     ScrapingJobRepository,
+    TransientFacilityPersistenceError,
 )
 from app.modules.scraping_jobs.domain.entities import JobAttempt, ScrapingJob
 from app.modules.scraping_jobs.domain.value_objects import (
@@ -149,9 +152,11 @@ class ScrapingJobUseCases:
     async def execute(self, scraping_job_id: UUID) -> ScrapingJob:
         """Runs one child job end-to-end: begin → discover facilities → persist → succeed.
 
-        On discovery/persistence failure the job follows the existing fail/retry
-        lifecycle: retryable failures stay non-terminal and block later jobs;
-        exhausted or permanent failures become terminal so the sequence can continue.
+        Known transient failures (provider outage, connection loss, timeout) are
+        recorded as retryable. Validation failures are permanent. Unexpected
+        exceptions are logged and re-raised so the transaction rolls back and the
+        worker retries the parent instead of silently converting a bug into a
+        permanent job failure.
         """
         if self.discovery is None or self.persistence is None:
             raise RuntimeError("Facility discovery/persistence ports are not configured")
@@ -162,12 +167,21 @@ class ScrapingJobUseCases:
             persisted_count = await self.persistence.persist_facilities(job, facilities)
         except DiscoveryProviderUnavailable:
             return await self._fail_execution(job, error_code="discovery_provider_unavailable", retryable=True)
+        except TransientFacilityPersistenceError:
+            return await self._fail_execution(job, error_code="transient_persistence_failure", retryable=True)
+        except FacilityConstraintViolation:
+            return await self._fail_execution(job, error_code="facility_constraint_violation", retryable=False)
         except InvalidCategoryCode:
             return await self._fail_execution(job, error_code="invalid_category_code", retryable=False)
         except (InvalidCoordinates, InvalidSearchRadius):
             return await self._fail_execution(job, error_code="invalid_discovery_input", retryable=False)
-        except Exception:
-            return await self._fail_execution(job, error_code="facility_persistence_failed", retryable=False)
+        except Exception as error:
+            logger.exception(
+                "scraping_job_execution_failed",
+                scraping_job_id=str(job.id),
+                error=str(error),
+            )
+            raise
 
         job.accept_result_reference(result_reference=f"facilities:{persisted_count}", at=self.clock())
         job.begin_review_handoff(at=self.clock())

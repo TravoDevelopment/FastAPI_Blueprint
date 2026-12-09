@@ -16,6 +16,8 @@ import {
   type ParentExecution,
   parentExecutionListSchema,
   type RecordStatus,
+  type ScrapingJobList,
+  scrapingJobListSchema,
   type ScrapingSchedule,
   scrapingScheduleListSchema,
 } from "../../models/travel";
@@ -170,6 +172,26 @@ export const useParentExecutions = () => {
         (item) => item.status === "discovering" || item.status === "running",
       );
       return active ? 5000 : false;
+    },
+  });
+};
+
+export const useParentExecutionJobs = (
+  parentExecutionId: string | null,
+  page = 1,
+  pageSize = 20,
+) => {
+  return useQuery({
+    queryKey: ["parent-execution-jobs", parentExecutionId ?? "", page, pageSize],
+    enabled: Boolean(parentExecutionId),
+    queryFn: async (): Promise<ScrapingJobList> => {
+      const response = await dataAcquisitionClient.get(
+        `/v1/parent-executions/${parentExecutionId}/scraping-jobs`,
+        {
+          params: { page, page_size: pageSize },
+        },
+      );
+      return scrapingJobListSchema.parse(response.data);
     },
   });
 };

@@ -1,8 +1,10 @@
 from app.modules.scraping_jobs.application.ports.discovery_snapshot_repository import DiscoverySnapshotRepository
 from app.modules.scraping_jobs.application.ports.event_publisher import EventPublisher
 from app.modules.scraping_jobs.application.ports.facility_discovery import (
+    FacilityConstraintViolation,
     FacilityDiscoveryPort,
     FacilityPersistencePort,
+    TransientFacilityPersistenceError,
 )
 from app.modules.scraping_jobs.application.ports.job_attempt_repository import JobAttemptRepository
 from app.modules.scraping_jobs.application.ports.parent_execution_queue import ParentExecutionQueue
@@ -14,6 +16,7 @@ from app.modules.scraping_jobs.application.ports.scraping_schedule_repository im
 __all__ = [
     "DiscoverySnapshotRepository",
     "EventPublisher",
+    "FacilityConstraintViolation",
     "FacilityDiscoveryPort",
     "FacilityPersistencePort",
     "JobAttemptRepository",
@@ -23,4 +26,5 @@ __all__ = [
     "ScrapingJobPage",
     "ScrapingJobRepository",
     "ScrapingScheduleRepository",
+    "TransientFacilityPersistenceError",
 ]

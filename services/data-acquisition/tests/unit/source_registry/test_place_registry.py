@@ -38,6 +38,7 @@ from app.modules.source_registry.domain.value_objects import (
     ReferenceUrl,
     VerificationStatus,
 )
+from app.modules.source_registry.infrastructure.persistence.models import CategoryModel
 from app.modules.source_registry.infrastructure.persistence.sqlalchemy_source_registry_repository import (
     SqlAlchemySourceRegistryRepository,
 )
@@ -259,6 +260,8 @@ async def test_facility_category_snapshot_pairs_every_destination_with_facility_
         description="",
         at=NOW,
     )
+    sigiriya.approve(at=NOW)
+    kandy.approve(at=NOW)
     await repo.add_destination(sigiriya)
     await repo.add_destination(kandy)
     repo.category_codes = {
@@ -285,6 +288,59 @@ async def test_facility_category_snapshot_pairs_every_destination_with_facility_
     assert sigiriya_hotels[0].latitude == 7.957
     assert sigiriya_hotels[0].longitude == 80.7603
     assert sigiriya_hotels[0].category_code == "ACCOMMODATION_FACILITIES"
+
+
+async def test_facility_category_snapshot_excludes_rejected_and_archived_destinations() -> None:
+    """Only destinations that are still valid take part in scheduled scraping."""
+    repo = FakeSourceRegistryRepository()
+    pending = Destination.create(
+        name=PlaceName("Pending Place"),
+        gn_identifier="GN-101",
+        coordinates=Coordinates(7.1, 80.1),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    approved = Destination.create(
+        name=PlaceName("Approved Place"),
+        gn_identifier="GN-102",
+        coordinates=Coordinates(7.2, 80.2),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    approved.approve(at=NOW)
+    rejected = Destination.create(
+        name=PlaceName("Rejected Place"),
+        gn_identifier="GN-103",
+        coordinates=Coordinates(7.3, 80.3),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    rejected.reject(at=NOW)
+    archived = Destination.create(
+        name=PlaceName("Archived Place"),
+        gn_identifier="GN-104",
+        coordinates=Coordinates(7.4, 80.4),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    archived.approve(at=NOW)
+    archived.archive(at=NOW)
+    for destination in (pending, approved, rejected, archived):
+        await repo.add_destination(destination)
+    repo.category_codes = {
+        "ACCOMMODATION_FACILITIES": (uuid4(), CategoryType.FACILITY),
+    }
+    use_cases = SourceRegistryUseCases(repo, FakeEventPublisher(), clock=lambda: NOW)
+
+    snapshot = await use_cases.list_facility_category_snapshot()
+
+    assert {record.destination_name for record in snapshot} == {
+        "Approved Place",
+    }
 
 
 async def test_duplicate_link_flush_does_not_poison_session(db_session: AsyncSession) -> None:
@@ -327,3 +383,174 @@ async def test_duplicate_link_flush_does_not_poison_session(db_session: AsyncSes
     )
     await repository.add_facility(second_facility)
     assert await repository.get_facility(second_facility.id)
+
+
+async def test_ensure_facility_merges_categories_into_existing_facility() -> None:
+    repo = FakeSourceRegistryRepository()
+    events = FakeEventPublisher()
+    use_cases = SourceRegistryUseCases(repository=repo, events=events, clock=lambda: NOW)
+
+    primary, extra = uuid4(), uuid4()
+    repo.categories[primary] = CategoryType.FACILITY
+    repo.categories[extra] = CategoryType.FACILITY
+
+    created = await use_cases.ensure_facility(
+        RegisterFacilityCommand(
+            name="Lake View Hotel",
+            latitude=7.292,
+            longitude=80.635,
+            category_ids=(primary,),
+        )
+    )
+    merged = await use_cases.ensure_facility(
+        RegisterFacilityCommand(
+            name="  lake view hotel ",
+            latitude=7.292,
+            longitude=80.635,
+            category_ids=(primary, extra),
+        )
+    )
+
+    assert merged.id == created.id
+    assert merged.category_ids == (primary, extra)
+    assert (await repo.get_facility(created.id)).category_ids == (primary, extra)
+
+
+async def test_ensure_facility_link_is_idempotent_and_checks_link_existence() -> None:
+    repo = FakeSourceRegistryRepository()
+    use_cases = SourceRegistryUseCases(repository=repo, events=FakeEventPublisher(), clock=lambda: NOW)
+    dest_cat, fac_cat = uuid4(), uuid4()
+    repo.categories[dest_cat] = CategoryType.DESTINATION
+    repo.categories[fac_cat] = CategoryType.FACILITY
+    destination = await use_cases.register_destination(
+        RegisterDestinationCommand(
+            name="Ella Rock",
+            gn_identifier="GN-123",
+            latitude=6.85,
+            longitude=81.05,
+            category_ids=(dest_cat,),
+        )
+    )
+    facility = await use_cases.register_facility(
+        RegisterFacilityCommand(
+            name="Trail Parking",
+            latitude=6.851,
+            longitude=81.051,
+            category_ids=(fac_cat,),
+        )
+    )
+    command = LinkFacilityCommand(destination_id=destination.id, facility_id=facility.id, distance_meters=150.0)
+
+    await use_cases.ensure_facility_link(command)
+    await use_cases.ensure_facility_link(command)
+
+    assert await repo.link_exists(destination_id=destination.id, facility_id=facility.id) is True
+    assert len(repo.links) == 1
+
+
+async def test_ensure_facility_link_still_rejects_invalid_distance() -> None:
+    repo = FakeSourceRegistryRepository()
+    use_cases = SourceRegistryUseCases(repository=repo, events=FakeEventPublisher(), clock=lambda: NOW)
+    dest_cat, fac_cat = uuid4(), uuid4()
+    repo.categories[dest_cat] = CategoryType.DESTINATION
+    repo.categories[fac_cat] = CategoryType.FACILITY
+    destination = await use_cases.register_destination(
+        RegisterDestinationCommand(
+            name="Ella Rock",
+            gn_identifier="GN-123",
+            latitude=6.85,
+            longitude=81.05,
+            category_ids=(dest_cat,),
+        )
+    )
+    facility = await use_cases.register_facility(
+        RegisterFacilityCommand(
+            name="Trail Parking",
+            latitude=6.851,
+            longitude=81.051,
+            category_ids=(fac_cat,),
+        )
+    )
+
+    with pytest.raises(InvalidFacilityLink):
+        await use_cases.ensure_facility_link(
+            LinkFacilityCommand(
+                destination_id=destination.id,
+                facility_id=facility.id,
+                distance_meters=-1.0,
+            )
+        )
+
+    assert len(repo.links) == 0
+
+
+async def test_repository_update_facility_adds_missing_category_links(db_session: AsyncSession) -> None:
+    repository = SqlAlchemySourceRegistryRepository(db_session)
+    primary, extra = uuid4(), uuid4()
+    db_session.add_all(
+        [
+            CategoryModel(
+                id=primary,
+                code=f"FAC_{primary.hex[:12]}",
+                name="Primary facility",
+                type=CategoryType.FACILITY.value,
+                is_active=True,
+            ),
+            CategoryModel(
+                id=extra,
+                code=f"FAC_{extra.hex[:12]}",
+                name="Extra facility",
+                type=CategoryType.FACILITY.value,
+                is_active=True,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    facility = Facility.create(
+        name=PlaceName("Category Merge Facility"),
+        coordinates=Coordinates(7.01, 80.01),
+        category_ids=(primary,),
+        details={},
+        at=NOW,
+    )
+    await repository.add_facility(facility)
+
+    facility.merge_categories((extra,), at=NOW)
+    await repository.update_facility(facility)
+
+    stored = await repository.get_facility(facility.id)
+    assert stored.category_ids == (primary, extra)
+
+
+async def test_repository_link_exists_reports_existing_link(db_session: AsyncSession) -> None:
+    repository = SqlAlchemySourceRegistryRepository(db_session)
+    destination = Destination.create(
+        name=PlaceName("Link Exists Destination"),
+        gn_identifier="GN-LINK-EXISTS",
+        coordinates=Coordinates(7.02, 80.02),
+        category_ids=(),
+        description="",
+        at=NOW,
+    )
+    facility = Facility.create(
+        name=PlaceName("Link Exists Facility"),
+        coordinates=Coordinates(7.021, 80.021),
+        category_ids=(),
+        details={},
+        at=NOW,
+    )
+    await repository.add_destination(destination)
+    await repository.add_facility(facility)
+
+    assert await repository.link_exists(destination_id=destination.id, facility_id=facility.id) is False
+
+    await repository.add_destination_facility(
+        DestinationFacility.create(
+            destination_id=destination.id,
+            facility_id=facility.id,
+            distance_meters=75.0,
+        )
+    )
+
+    assert await repository.link_exists(destination_id=destination.id, facility_id=facility.id) is True

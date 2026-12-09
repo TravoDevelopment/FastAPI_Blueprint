@@ -194,3 +194,47 @@ export const parentExecutionListSchema = z.object({
   totalCount: z.number(),
 });
 export type ParentExecutionList = z.infer<typeof parentExecutionListSchema>;
+
+export const scrapingJobStatusSchema = z.enum([
+  "queued",
+  "scraping",
+  "awaiting_review",
+  "handing_off",
+  "succeeded",
+  "retryable_failure",
+  "permanent_failure",
+  "cancelled",
+  "failed",
+]);
+export type ScrapingJobStatus = z.infer<typeof scrapingJobStatusSchema>;
+
+export const retryPolicySchema = z.object({
+  maxAttempts: z.number(),
+  delaySeconds: z.number(),
+});
+
+export const scrapingJobSchema = z.object({
+  id: z.string(),
+  parentExecutionId: z.string(),
+  sequence: z.number(),
+  destinationId: z.string(),
+  placeName: z.string(),
+  latitude: z.number(),
+  longitude: z.number(),
+  categoryId: z.string().nullable(),
+  categoryCode: z.string(),
+  facilityCategoryName: z.string(),
+  radiusMeters: z.number(),
+  status: scrapingJobStatusSchema,
+  resultReference: z.string().nullable(),
+  retryPolicy: retryPolicySchema,
+  createdAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+export type ScrapingJob = z.infer<typeof scrapingJobSchema>;
+
+export const scrapingJobListSchema = z.object({
+  items: z.array(scrapingJobSchema),
+  pageInfo: pageInfoSchema,
+});
+export type ScrapingJobList = z.infer<typeof scrapingJobListSchema>;

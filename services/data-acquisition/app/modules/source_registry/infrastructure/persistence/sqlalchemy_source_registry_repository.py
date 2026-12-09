@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import delete, func, insert, literal, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -177,9 +178,10 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             status=destination.status.value,
             version=1,
         )
-        self.session.add(row)
         try:
-            await self.session.flush()
+            async with self.session.begin_nested():
+                self.session.add(row)
+                await self.session.flush()
         except IntegrityError as exc:
             raise DuplicateRegistryRecord(f"Destination {destination.name.value!r} already exists") from exc
         if destination.category_ids:
@@ -209,7 +211,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         row.status = destination.status.value
         row.version += 1
         try:
-            await self.session.flush()
+            async with self.session.begin_nested():
+                await self.session.flush()
         except IntegrityError as exc:
             raise DuplicateRegistryRecord(f"Destination {destination.name.value!r} already exists") from exc
         await self.session.refresh(row, ["updated_at"])
@@ -226,9 +229,9 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             status=facility.status.value,
             version=1,
         )
-        self.session.add(row)
         try:
             async with self.session.begin_nested():
+                self.session.add(row)
                 await self.session.flush()
         except IntegrityError as exc:
             raise DuplicateRegistryRecord(f"Facility {facility.name.value!r} already exists") from exc
@@ -258,11 +261,45 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         row.status = facility.status.value
         row.version += 1
         try:
-            await self.session.flush()
+            async with self.session.begin_nested():
+                await self.session.flush()
         except IntegrityError as exc:
             raise DuplicateRegistryRecord(f"Facility {facility.name.value!r} already exists") from exc
+        await self._add_missing_facility_categories(facility)
         await self.session.refresh(row, ["updated_at"])
         facility.updated_at = row.updated_at
+
+    async def _add_missing_facility_categories(self, facility: Facility) -> None:
+        """Adds category links the stored facility does not have yet; tolerates a concurrent writer."""
+        if not facility.category_ids:
+            return
+        existing = set(
+            await self.session.scalars(
+                select(facility_categories.c.category_id).where(
+                    facility_categories.c.facility_id == facility.id,
+                )
+            )
+        )
+        missing = [category_id for category_id in facility.category_ids if category_id not in existing]
+        if not missing:
+            return
+        try:
+            async with self.session.begin_nested():
+                await self.session.execute(
+                    insert(facility_categories),
+                    [{"facility_id": facility.id, "category_id": category_id} for category_id in missing],
+                )
+        except IntegrityError:
+            stored = set(
+                await self.session.scalars(
+                    select(facility_categories.c.category_id).where(
+                        facility_categories.c.facility_id == facility.id,
+                        facility_categories.c.category_id.in_(missing),
+                    )
+                )
+            )
+            if not set(missing).issubset(stored):
+                raise
 
     async def get_category_types(self, category_ids: tuple[UUID, ...]) -> dict[UUID, CategoryType]:
         if not category_ids:
@@ -276,18 +313,28 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         return {row.id: CategoryType(row.type) for row in rows}
 
     async def add_destination_facility(self, link: DestinationFacility) -> None:
-        row = DestinationFacilityModel(
-            destination_id=link.destination_id,
-            facility_id=link.facility_id,
-            distance_meters=link.distance_meters,
-            distance_type=link.distance_type,
+        # ON CONFLICT keeps a concurrent duplicate from poisoning the session; the
+        # composite primary key remains the final guard at the database level.
+        statement = (
+            pg_insert(DestinationFacilityModel)
+            .values(
+                destination_id=link.destination_id,
+                facility_id=link.facility_id,
+                distance_meters=link.distance_meters,
+                distance_type=link.distance_type,
+            )
+            .on_conflict_do_nothing(index_elements=["destination_id", "facility_id"])
         )
-        self.session.add(row)
-        try:
-            async with self.session.begin_nested():
-                await self.session.flush()
-        except IntegrityError as exc:
-            raise InvalidFacilityLink("Facility is already linked to this destination") from exc
+        result = await self.session.execute(statement)
+        if result.rowcount == 0:  # type: ignore[attr-defined]
+            raise InvalidFacilityLink("Facility is already linked to this destination")
+
+    async def link_exists(self, *, destination_id: UUID, facility_id: UUID) -> bool:
+        query = select(DestinationFacilityModel.destination_id).where(
+            DestinationFacilityModel.destination_id == destination_id,
+            DestinationFacilityModel.facility_id == facility_id,
+        )
+        return await self.session.scalar(query.limit(1)) is not None
 
     async def add_source_reference(self, source: SourceReference) -> None:
         row = SourceReferenceModel(
@@ -299,9 +346,9 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             verification_status=source.verification_status.value,
             version=1,
         )
-        self.session.add(row)
         try:
             async with self.session.begin_nested():
+                self.session.add(row)
                 await self.session.flush()
         except IntegrityError as exc:
             raise DuplicateRegistryRecord("Source reference already exists for this record") from exc
@@ -568,6 +615,7 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             .where(
                 CategoryModel.type == CategoryType.FACILITY.value,
                 CategoryModel.is_active.is_(True),
+                DestinationModel.status == RecordStatus.APPROVED.value,
             )
         )
         if gn_identifiers:

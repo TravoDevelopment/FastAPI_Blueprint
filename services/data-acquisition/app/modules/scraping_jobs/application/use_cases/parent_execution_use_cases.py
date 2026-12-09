@@ -11,8 +11,12 @@ from app.modules.scraping_jobs.application.ports import (
     ParentExecutionRepository,
     ScheduleOccurrenceRepository,
     ScrapingJobRepository,
+    ScrapingScheduleRepository,
 )
-from app.modules.scraping_jobs.application.use_cases.scraping_job_use_cases import ScrapingJobUseCases
+from app.modules.scraping_jobs.application.use_cases.scraping_job_use_cases import (
+    FailScrapingJobCommand,
+    ScrapingJobUseCases,
+)
 from app.modules.scraping_jobs.domain.entities import DiscoverySnapshotItem, ParentExecution, ScrapingJob
 from app.modules.scraping_jobs.domain.policies import is_parent_execution_terminal
 from app.modules.scraping_jobs.domain.value_objects import (
@@ -51,6 +55,7 @@ class ParentExecutionUseCases:
         events: EventPublisher,
         discovery_snapshot_repository: DiscoverySnapshotRepository,
         job_use_cases: ScrapingJobUseCases | None = None,
+        schedule_repository: ScrapingScheduleRepository | None = None,
         clock: Clock = utc_now,
     ) -> None:
         self.repository = repository
@@ -59,6 +64,7 @@ class ParentExecutionUseCases:
         self.events = events
         self.discovery_snapshot_repository = discovery_snapshot_repository
         self.job_use_cases = job_use_cases
+        self.schedule_repository = schedule_repository
         self.clock = clock
 
     async def get(self, parent_execution_id: UUID) -> ParentExecution:
@@ -93,12 +99,14 @@ class ParentExecutionUseCases:
     ) -> ParentExecution:
         """Claims an occurrence and starts its scheduled parent execution."""
         occurrence = await self.occurrence_repository.get(occurrence_id)
+        schedule = await self.schedule_repository.get(schedule_id) if self.schedule_repository is not None else None
         now = self.clock()
 
         parent = ParentExecution.start(
             trigger_type=TriggerType.SCHEDULED,
             schedule_id=schedule_id,
             occurrence_id=occurrence_id,
+            gn_identifiers=schedule.gn_identifiers if schedule is not None else (),
             at=now,
         )
         await self.repository.add(parent)
@@ -113,10 +121,16 @@ class ParentExecutionUseCases:
         now = self.clock()
         parents: list[ParentExecution] = []
         for occurrence in await self.occurrence_repository.list_due(at=now):
+            schedule = (
+                await self.schedule_repository.get(occurrence.schedule_id)
+                if self.schedule_repository is not None
+                else None
+            )
             parent = ParentExecution.start(
                 trigger_type=TriggerType.SCHEDULED,
                 schedule_id=occurrence.schedule_id,
                 occurrence_id=occurrence.id,
+                gn_identifiers=schedule.gn_identifiers if schedule is not None else (),
                 at=now,
             )
             await self.repository.add(parent)
@@ -164,22 +178,26 @@ class ParentExecutionUseCases:
             discovery_snapshot=discovery_snapshot,
         )
 
-    async def execute(self, parent_execution_id: UUID) -> ParentExecution:
-        """Executes every remaining child job sequentially, in discovery order.
+    async def execute(self, parent_execution_id: UUID, *, batch_size: int | None = None) -> ParentExecution:
+        """Executes remaining child jobs sequentially, in discovery order.
 
         Each job's outcome is recorded and the parent summary is recomputed
         before the next job starts. A job that ends non-terminal (retryable
-        failure) stops the run so later jobs stay queued behind it.
+        failure) stops the run so later jobs stay queued behind it. When
+        ``batch_size`` is set, stops after processing at most that many
+        non-terminal jobs so the caller can commit between batches.
         """
         if self.job_use_cases is None:
             raise RuntimeError("ScrapingJobUseCases is not configured for execution")
 
         parent = await self.repository.get(parent_execution_id)
         children = await self.scraping_job_repository.list_by_parent(parent.id)
+        processed = 0
         for child in children:
             if child.status in TERMINAL_JOB_STATUSES:
                 continue
             executed = await self.job_use_cases.execute(child.id)
+            processed += 1
             parent.recompute_child_summary(
                 child_jobs=await self.scraping_job_repository.list_by_parent(parent.id),
                 at=self.clock(),
@@ -188,6 +206,8 @@ class ParentExecutionUseCases:
             self.events.publish_after_commit(parent.pull_events())
             if executed.status not in TERMINAL_JOB_STATUSES:
                 break
+            if batch_size is not None and processed >= batch_size:
+                break
         else:
             if not children and parent.discovery_completed:
                 parent.recompute_child_summary(child_jobs=[], at=self.clock())
@@ -195,12 +215,60 @@ class ParentExecutionUseCases:
                 self.events.publish_after_commit(parent.pull_events())
         return parent
 
-    async def execute_scheduled(self, parent_execution_id: UUID) -> ParentExecution:
+    async def execute_scheduled(
+        self,
+        parent_execution_id: UUID,
+        *,
+        batch_size: int | None = None,
+    ) -> ParentExecution:
         """Runs discovery once and the sequential child loop, then closes the occurrence."""
         parent = await self.repository.get(parent_execution_id)
         if not parent.discovery_completed:
             await self.discover_and_create_jobs_from_database(parent_execution_id=parent.id)
-        parent = await self.execute(parent.id)
+        parent = await self.execute(parent.id, batch_size=batch_size)
+        await self._complete_occurrence(parent)
+        return parent
+
+    async def execute_retry(self, scraping_job_id: UUID) -> ParentExecution:
+        """Resumes a due retry, runs any remaining queued siblings, and closes the occurrence."""
+        job = await self.scraping_job_repository.get(scraping_job_id)
+        parent = await self.execute(job.parent_execution_id)
+        await self._complete_occurrence(parent)
+        return parent
+
+    async def fail_execution(
+        self,
+        parent_execution_id: UUID,
+        *,
+        error_code: str = "worker_execution_failed",
+    ) -> ParentExecution:
+        """Marks a parent and its unfinished children failed after the worker gives up."""
+        if self.job_use_cases is None:
+            raise RuntimeError("ScrapingJobUseCases is not configured for execution")
+
+        parent = await self.repository.get(parent_execution_id)
+        if is_parent_execution_terminal(parent.status):
+            await self._complete_occurrence(parent)
+            return parent
+
+        for child in await self.scraping_job_repository.list_by_parent(parent.id):
+            if child.status not in TERMINAL_JOB_STATUSES:
+                await self.job_use_cases.fail(
+                    child.id,
+                    FailScrapingJobCommand(error_code=error_code, retryable=False),
+                )
+
+        now = self.clock()
+        if parent.discovery_completed:
+            parent.recompute_child_summary(
+                child_jobs=await self.scraping_job_repository.list_by_parent(parent.id),
+                at=now,
+            )
+        else:
+            parent.fail(at=now)
+
+        await self.repository.update(parent)
+        self.events.publish_after_commit(parent.pull_events())
         await self._complete_occurrence(parent)
         return parent
 

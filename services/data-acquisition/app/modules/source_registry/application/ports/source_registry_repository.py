@@ -149,6 +149,10 @@ class SourceRegistryRepository(ABC):
         """Links a destination and facility; raises `InvalidFacilityLink` if already linked."""
 
     @abstractmethod
+    async def link_exists(self, *, destination_id: UUID, facility_id: UUID) -> bool:
+        """True if this destination and facility are already linked."""
+
+    @abstractmethod
     async def add_source_reference(self, source: SourceReference) -> None:
         """Stores a supporting source reference for a destination or facility."""
 

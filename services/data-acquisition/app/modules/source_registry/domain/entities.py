@@ -12,6 +12,7 @@ No rules are written here: they all live in policies.py. Use cases never set fie
 Plain Python: no FastAPI, Pydantic or SQLAlchemy. The table is a separate class (models.py).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -242,6 +243,15 @@ class Facility:
     def update(self, *, name: PlaceName, coordinates: Coordinates, details: dict[str, str], at: datetime) -> None:
         ensure_can_update(self.status)
         self.name, self.coordinates, self.details, self.updated_at = name, coordinates, dict(details), at
+
+    def merge_categories(self, category_ids: Sequence[UUID], *, at: datetime) -> bool:
+        """Adds categories that are not assigned yet; returns whether the facility changed."""
+        merged = tuple(dict.fromkeys((*self.category_ids, *category_ids)))
+        if merged == self.category_ids:
+            return False
+        self.category_ids = merged
+        self.updated_at = at
+        return True
 
     def approve(self, *, at: datetime) -> None:
         ensure_can_approve(self.status)

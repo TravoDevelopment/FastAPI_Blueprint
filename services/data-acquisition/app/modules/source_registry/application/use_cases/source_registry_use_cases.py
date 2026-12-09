@@ -319,15 +319,34 @@ class SourceRegistryUseCases:
         name = PlaceName(command.name)
         coordinates = Coordinates(command.latitude, command.longitude)
         existing = await self.repository.find_facility(name=name, coordinates=coordinates)
-        if existing is not None:
-            return existing
-        return await self.register_facility(command)
+        if existing is None:
+            try:
+                return await self.register_facility(command)
+            except DuplicateRegistryRecord:
+                existing = await self.repository.find_facility(name=name, coordinates=coordinates)
+                if existing is None:
+                    raise
+
+        found_types = await self.repository.get_category_types(command.category_ids)
+        ensure_category_assignments(command.category_ids, found_types, expected=CategoryType.FACILITY)
+        if existing.merge_categories(command.category_ids, at=self.clock()):
+            await self.repository.update_facility(existing)
+            self.events.publish_after_commit(existing.pull_events())
+        return existing
 
     async def ensure_facility_link(self, command: LinkFacilityCommand) -> None:
+        if await self.repository.link_exists(
+            destination_id=command.destination_id,
+            facility_id=command.facility_id,
+        ):
+            return
         try:
             await self.link_facility(command)
-        except InvalidFacilityLink as exc:
-            if "already linked" not in str(exc).lower():
+        except InvalidFacilityLink:
+            if not await self.repository.link_exists(
+                destination_id=command.destination_id,
+                facility_id=command.facility_id,
+            ):
                 raise
 
     async def ensure_source_reference(self, command: AddSourceReferenceCommand) -> SourceReference | None:
@@ -338,7 +357,16 @@ class SourceRegistryUseCases:
             facility_id=command.facility_id,
         ):
             return None
-        return await self.add_source_reference(command)
+        try:
+            return await self.add_source_reference(command)
+        except DuplicateRegistryRecord:
+            if await self.repository.source_reference_exists(
+                url=url,
+                destination_id=command.destination_id,
+                facility_id=command.facility_id,
+            ):
+                return None
+            raise
 
     async def approve_destination(self, destination_id: UUID) -> Destination:
         destination = await self.repository.get_destination(destination_id)

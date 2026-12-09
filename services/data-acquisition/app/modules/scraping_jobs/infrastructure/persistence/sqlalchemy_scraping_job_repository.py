@@ -264,6 +264,7 @@ class SqlAlchemyScrapingScheduleRepository(_SqlAlchemyRepository, ScrapingSchedu
             row.updated_at = schedule.updated_at
         row.version += 1
         await self.session.flush()
+        await self.session.refresh(row, ["updated_at"])
         schedule.updated_at = row.updated_at
 
     async def list_enabled_due(self, *, at: datetime) -> list[ScrapingSchedule]:
@@ -452,7 +453,12 @@ class SqlAlchemyScheduleOccurrenceRepository(_SqlAlchemyRepository, ScheduleOccu
         occurrence.created_at = row.created_at
 
     async def get(self, occurrence_id: UUID) -> ScheduleOccurrence:
-        row = await self.session.get(ScheduleOccurrenceModel, occurrence_id, populate_existing=True)
+        row = await self.session.scalar(
+            select(ScheduleOccurrenceModel)
+            .where(ScheduleOccurrenceModel.id == occurrence_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if row is None:
             raise ScheduleOccurrenceNotFound()
         return self._to_entity(row)
@@ -478,11 +484,18 @@ class SqlAlchemyScheduleOccurrenceRepository(_SqlAlchemyRepository, ScheduleOccu
     async def list_due(self, *, at: datetime) -> list[ScheduleOccurrence]:
         rows = await self.session.scalars(
             select(ScheduleOccurrenceModel)
+            .join(
+                ScrapingScheduleModel,
+                ScrapingScheduleModel.id == ScheduleOccurrenceModel.schedule_id,
+            )
             .where(
                 ScheduleOccurrenceModel.status == ScheduleOccurrenceStatus.PENDING.value,
                 ScheduleOccurrenceModel.due_at <= at,
+                ScrapingScheduleModel.is_enabled.is_(True),
+                ScrapingScheduleModel.is_deleted.is_(False),
             )
             .order_by(ScheduleOccurrenceModel.due_at, ScheduleOccurrenceModel.id)
+            .with_for_update(skip_locked=True, of=ScheduleOccurrenceModel)
         )
         return [self._to_entity(row) for row in rows]
 
