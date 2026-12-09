@@ -1,4 +1,12 @@
-import { CalendarClock, History, Play, Plus, Power, X } from "lucide-react";
+import {
+  CalendarClock,
+  History,
+  Play,
+  Plus,
+  Power,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -257,7 +265,9 @@ export function Schedules() {
   const [scheduleName, setScheduleName] = useState("");
   const [nextRunAt, setNextRunAt] = useState(defaultNextRunLocal);
   const [intervalDays, setIntervalDays] = useState(7);
-  const [scheduleGnMode, setScheduleGnMode] = useState<"all" | "selected">("all");
+  const [scheduleGnMode, setScheduleGnMode] = useState<"all" | "selected">(
+    "all",
+  );
   const [scheduleGnIds, setScheduleGnIds] = useState<string[]>([]);
 
   const [showManualForm, setShowManualForm] = useState(false);
@@ -286,6 +296,10 @@ export function Schedules() {
     (execution) =>
       execution.status === "discovering" || execution.status === "running",
   ).length;
+  const runningExecutions = (executionsQuery.data ?? []).filter(
+    (execution) =>
+      execution.status === "discovering" || execution.status === "running",
+  );
   const scheduleNameById = new Map(
     schedules.map((schedule) => [schedule.id, schedule.name]),
   );
@@ -336,7 +350,9 @@ export function Schedules() {
       return;
     }
     if (scheduleGnMode === "selected" && scheduleGnIds.length === 0) {
-      toast.error("Select at least one GN division or choose All GN divisions.");
+      toast.error(
+        "Select at least one GN division or choose All GN divisions.",
+      );
       return;
     }
     try {
@@ -361,7 +377,9 @@ export function Schedules() {
   const handleStartManualJob = async (e: React.FormEvent) => {
     e.preventDefault();
     if (manualGnMode === "selected" && manualGnIds.length === 0) {
-      toast.error("Select at least one GN division or choose All GN divisions.");
+      toast.error(
+        "Select at least one GN division or choose All GN divisions.",
+      );
       return;
     }
     try {
@@ -667,6 +685,120 @@ export function Schedules() {
             onPageChange={handlePageChange}
           />
         )}
+      </section>
+
+      <section className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <RefreshCw className="w-5 h-5 text-brand-500" />
+            <h2 className="text-lg font-bold text-brand-600">
+              Running schedules
+            </h2>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-brand-200/50 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-brand-100/50 bg-brand-50/40">
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                    SCHEDULE
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                    STATUS
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                    TRIGGER
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                    STARTED
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                    PROGRESS
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {executionsQuery.isLoading && (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-4 py-8 text-center text-gray-500"
+                    >
+                      Loading running schedules...
+                    </td>
+                  </tr>
+                )}
+                {executionsQuery.isError && (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-4 py-8 text-center text-red-600"
+                    >
+                      {problemMessage(
+                        executionsQuery.error,
+                        "Failed to load running schedules.",
+                      )}
+                    </td>
+                  </tr>
+                )}
+                {!executionsQuery.isLoading &&
+                  !executionsQuery.isError &&
+                  runningExecutions.map((execution) => (
+                    <tr
+                      key={execution.id}
+                      className="border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors"
+                    >
+                      <td className="px-4 py-3 text-gray-700">
+                        <p className="text-sm font-bold text-brand-600">
+                          {scheduleNameById.get(execution.scheduleId ?? "") ??
+                            execution.scheduleId?.slice(0, 8) ??
+                            "—"}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <ExecutionStatusBadge status={execution.status} />
+                      </td>
+                      <td className="px-4 py-3 text-gray-700 capitalize">
+                        {execution.triggerType}
+                      </td>
+                      <td className="px-4 py-3 text-gray-700">
+                        {execution.startedAt
+                          ? formatDate(execution.startedAt)
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-gray-700">
+                        {execution.succeededCount}/{execution.totalCount}
+                        {execution.failedCount > 0 && (
+                          <span className="text-red-600 ml-1">
+                            · {execution.failedCount} failed
+                          </span>
+                        )}
+                        {execution.cancelledCount > 0 && (
+                          <span className="text-gray-500 ml-1">
+                            · {execution.cancelledCount} cancelled
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                {!executionsQuery.isLoading &&
+                  !executionsQuery.isError &&
+                  runningExecutions.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-12 text-center">
+                        <EmptyState
+                          message="No running schedules."
+                          subMessage="Schedules currently being executed appear here."
+                        />
+                      </td>
+                    </tr>
+                  )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <section className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-4">

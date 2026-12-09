@@ -115,7 +115,7 @@ describe("Schedules", () => {
     expect(
       screen.getByRole("heading", { name: "Scraping Schedules" }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("Weekly facilities")).toHaveLength(2);
+    expect(screen.getAllByText("Weekly facilities")).toHaveLength(3);
     expect(screen.getByText("enabled")).toBeInTheDocument();
     expect(screen.getByText("Every 7 days")).toBeInTheDocument();
   });
@@ -195,8 +195,8 @@ describe("Schedules", () => {
       screen.getByRole("heading", { name: "Recent runs" }),
     ).toBeInTheDocument();
     expect(screen.getByText("#abcdef12")).toBeInTheDocument();
-    expect(screen.getByText("discovering")).toBeInTheDocument();
-    expect(screen.getByText("manual")).toBeInTheDocument();
-    expect(screen.getByText("0/0")).toBeInTheDocument();
+    expect(screen.getAllByText("discovering")).toHaveLength(2);
+    expect(screen.getAllByText("manual")).toHaveLength(2);
+    expect(screen.getAllByText("0/0")).toHaveLength(2);
   });
 });
