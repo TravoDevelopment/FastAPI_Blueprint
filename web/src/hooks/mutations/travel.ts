@@ -227,6 +227,54 @@ export const useRunScrapingScheduleNow = () => {
   });
 };
 
+export const useEnableScrapingSchedule = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (scheduleId: string): Promise<ScrapingSchedule> => {
+      const response = await dataAcquisitionClient.post(
+        `/v1/scraping-schedules/${scheduleId}:enable`,
+      );
+      return scrapingScheduleSchema.parse(response.data);
+    },
+    onSuccess: (data, scheduleId) => {
+      queryClient.setQueryData<ScrapingSchedule[]>(
+        ["scraping-schedules"],
+        (old) =>
+          old
+            ? old.map((schedule) =>
+                schedule.id === scheduleId ? data : schedule,
+              )
+            : old,
+      );
+      queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });
+    },
+  });
+};
+
+export const useDisableScrapingSchedule = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (scheduleId: string): Promise<ScrapingSchedule> => {
+      const response = await dataAcquisitionClient.post(
+        `/v1/scraping-schedules/${scheduleId}:disable`,
+      );
+      return scrapingScheduleSchema.parse(response.data);
+    },
+    onSuccess: (data, scheduleId) => {
+      queryClient.setQueryData<ScrapingSchedule[]>(
+        ["scraping-schedules"],
+        (old) =>
+          old
+            ? old.map((schedule) =>
+                schedule.id === scheduleId ? data : schedule,
+              )
+            : old,
+      );
+      queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });
+    },
+  });
+};
+
 export interface CreateScrapingScheduleInput {
   name: string;
   nextRunAt: string;
@@ -261,7 +309,9 @@ export const useCreateScrapingSchedule = () => {
 export const useStartManualExecution = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (gnIdentifiers: string[] = []): Promise<ParentExecution> => {
+    mutationFn: async (
+      gnIdentifiers: string[] = [],
+    ): Promise<ParentExecution> => {
       const response = await dataAcquisitionClient.post(
         "/v1/parent-executions/",
         {

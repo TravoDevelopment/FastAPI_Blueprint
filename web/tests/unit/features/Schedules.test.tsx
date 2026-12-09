@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   useScrapingSchedules: vi.fn(),
   useParentExecutions: vi.fn(),
   runNow: vi.fn(),
+  enableSchedule: vi.fn(),
+  disableSchedule: vi.fn(),
+  createSchedule: vi.fn(),
+  startManual: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -20,6 +24,22 @@ vi.mock("@/hooks/queries/travel", () => ({
 vi.mock("@/hooks/mutations/travel", () => ({
   useRunScrapingScheduleNow: () => ({
     mutateAsync: mocks.runNow,
+    isPending: false,
+  }),
+  useEnableScrapingSchedule: () => ({
+    mutateAsync: mocks.enableSchedule,
+    isPending: false,
+  }),
+  useDisableScrapingSchedule: () => ({
+    mutateAsync: mocks.disableSchedule,
+    isPending: false,
+  }),
+  useCreateScrapingSchedule: () => ({
+    mutateAsync: mocks.createSchedule,
+    isPending: false,
+  }),
+  useStartManualExecution: () => ({
+    mutateAsync: mocks.startManual,
     isPending: false,
   }),
 }));
@@ -35,6 +55,7 @@ const schedule: ScrapingSchedule = {
   frequency: "weekly",
   intervalDays: 7,
   nextRunAt: "2026-01-08T10:00:00Z",
+  gnIdentifiers: [],
   isEnabled: true,
   isDeleted: false,
   createdAt: "2026-01-01T10:00:00Z",
@@ -47,6 +68,7 @@ const parentExecution: ParentExecution = {
   status: "discovering",
   scheduleId: "schedule-1",
   occurrenceId: null,
+  gnIdentifiers: [],
   discoveryCompleted: false,
   createdAt: "2026-01-01T10:00:00Z",
   startedAt: null,
@@ -81,6 +103,10 @@ describe("Schedules", () => {
     mocks.useScrapingSchedules.mockReturnValue(schedulesQuery());
     mocks.useParentExecutions.mockReturnValue(executionsQuery());
     mocks.runNow.mockResolvedValue(parentExecution);
+    mocks.enableSchedule.mockResolvedValue(schedule);
+    mocks.disableSchedule.mockResolvedValue(schedule);
+    mocks.createSchedule.mockResolvedValue(schedule);
+    mocks.startManual.mockResolvedValue(parentExecution);
   });
 
   it("renders the schedules heading and schedule details", () => {

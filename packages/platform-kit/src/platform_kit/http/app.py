@@ -53,14 +53,18 @@ def create_service_app(
         max_body_bytes=settings.MAX_REQUEST_BODY_BYTES,
         problem_base_uri=settings.PROBLEM_TYPE_BASE_URI,
     )
-    if settings.CORS_ORIGINS:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.CORS_ORIGINS,
-            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-            allow_headers=["Authorization", "Content-Type", "If-Match", REQUEST_ID_HEADER],
-            expose_headers=["ETag", REQUEST_ID_HEADER],
-        )
+    # Outermost (added last): a credentialed preflight (the web app sends `withCredentials` +
+    # `X-CSRF-Token`) must be answered by CORSMiddleware alone, before RequestContextMiddleware
+    # opens a transaction. Starlette answers 400 when a requested header is not allowed, so allow
+    # every header the browser sends.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "If-Match", "X-CSRF-Token", "Idempotency-Key", REQUEST_ID_HEADER],
+        expose_headers=["ETag", REQUEST_ID_HEADER],
+    )
     app.include_router(health_router(db))
     for router in routers:
         app.include_router(router)

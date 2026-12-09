@@ -1,10 +1,13 @@
-import { CalendarClock, History, Play, Plus, X } from "lucide-react";
+import { CalendarClock, History, Play, Plus, Power, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { Pagination } from "../../components/common/Pagination";
 import { EmptyState } from "../../components/Empty";
 import {
   useCreateScrapingSchedule,
+  useDisableScrapingSchedule,
+  useEnableScrapingSchedule,
   useRunScrapingScheduleNow,
   useStartManualExecution,
 } from "../../hooks/mutations/travel";
@@ -24,6 +27,7 @@ import type {
 import { formatDate } from "../../utils/helper";
 
 const RECENT_RUN_LIMIT = 5;
+const PAGE_SIZE = 5;
 
 const scheduleStatusStyles = {
   enabled: "bg-green-100 text-green-700",
@@ -240,7 +244,13 @@ export function Schedules() {
   const runNowMutation = useRunScrapingScheduleNow();
   const createScheduleMutation = useCreateScrapingSchedule();
   const startManualMutation = useStartManualExecution();
+  const enableMutation = useEnableScrapingSchedule();
+  const disableMutation = useDisableScrapingSchedule();
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(
+    null,
+  );
+  const [page, setPage] = useState(1);
+  const [togglingScheduleId, setTogglingScheduleId] = useState<string | null>(
     null,
   );
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -255,6 +265,17 @@ export function Schedules() {
   const [manualGnIds, setManualGnIds] = useState<string[]>([]);
 
   const schedules = schedulesQuery.data ?? [];
+  const totalCount = schedules.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const paginatedSchedules = schedules.slice(
+    (page - 1) * PAGE_SIZE,
+    page * PAGE_SIZE,
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(Math.max(1, Math.min(nextPage, totalPages)));
+  };
+
   const enabledCount = schedules.filter(
     (schedule) => schedule.isEnabled && !schedule.isDeleted,
   ).length;
@@ -280,6 +301,25 @@ export function Schedules() {
       toast.error(problemMessage(error, `Failed to run "${schedule.name}".`));
     } finally {
       setRunningScheduleId(null);
+    }
+  };
+
+  const handleToggleSchedule = async (schedule: ScrapingSchedule) => {
+    setTogglingScheduleId(schedule.id);
+    try {
+      if (schedule.isEnabled) {
+        await disableMutation.mutateAsync(schedule.id);
+        toast.success(`Disabled "${schedule.name}".`);
+      } else {
+        await enableMutation.mutateAsync(schedule.id);
+        toast.success(`Enabled "${schedule.name}".`);
+      }
+    } catch (error) {
+      toast.error(
+        problemMessage(error, `Failed to update "${schedule.name}".`),
+      );
+    } finally {
+      setTogglingScheduleId(null);
     }
   };
 
@@ -518,7 +558,7 @@ export function Schedules() {
                 )}
                 {!schedulesQuery.isLoading &&
                   !schedulesQuery.isError &&
-                  schedules.map((schedule) => {
+                  paginatedSchedules.map((schedule) => {
                     const isRunning = runningScheduleId === schedule.id;
                     return (
                       <tr
@@ -552,17 +592,45 @@ export function Schedules() {
                         </td>
                         <td className="px-4 py-3">
                           {isAdmin ? (
-                            <button
-                              type="button"
-                              disabled={schedule.isDeleted || isRunning}
-                              onClick={() => handleRunNow(schedule)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-400/10 text-brand-500 text-xs font-bold hover:bg-brand-400/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                              aria-label={`Run ${schedule.name} now`}
-                              title="Run this schedule now"
-                            >
-                              <Play className="w-3.5 h-3.5" />
-                              {isRunning ? "Queueing..." : "Run now"}
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={schedule.isDeleted || isRunning}
+                                onClick={() => handleRunNow(schedule)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-400/10 text-brand-500 text-xs font-bold hover:bg-brand-400/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                aria-label={`Run ${schedule.name} now`}
+                                title="Run this schedule now"
+                              >
+                                <Play className="w-3.5 h-3.5" />
+                                {isRunning ? "Queueing..." : "Run"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={
+                                  schedule.isDeleted ||
+                                  togglingScheduleId === schedule.id
+                                }
+                                onClick={() => handleToggleSchedule(schedule)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-100 text-gray-600 text-xs font-bold hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                aria-label={
+                                  schedule.isEnabled
+                                    ? `Disable ${schedule.name}`
+                                    : `Enable ${schedule.name}`
+                                }
+                                title={
+                                  schedule.isEnabled
+                                    ? "Disable this schedule"
+                                    : "Enable this schedule"
+                                }
+                              >
+                                <Power className="w-3.5 h-3.5" />
+                                {togglingScheduleId === schedule.id
+                                  ? "Updating..."
+                                  : schedule.isEnabled
+                                    ? "Disable"
+                                    : "Enable"}
+                              </button>
+                            </div>
                           ) : (
                             <span
                               className="text-xs text-gray-400"
@@ -577,7 +645,7 @@ export function Schedules() {
                   })}
                 {!schedulesQuery.isLoading &&
                   !schedulesQuery.isError &&
-                  schedules.length === 0 && (
+                  totalCount === 0 && (
                     <tr>
                       <td colSpan={5} className="px-4 py-12 text-center">
                         <EmptyState
@@ -591,6 +659,14 @@ export function Schedules() {
             </table>
           </div>
         </div>
+        {totalCount > 0 && (
+          <Pagination
+            currentPage={page}
+            totalCount={totalCount}
+            pageSize={PAGE_SIZE}
+            onPageChange={handlePageChange}
+          />
+        )}
       </section>
 
       <section className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-4">
