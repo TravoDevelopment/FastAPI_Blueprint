@@ -66,7 +66,7 @@ const parentExecution: ParentExecution = {
   id: "abcdef1234567890",
   triggerType: "manual",
   status: "discovering",
-  scheduleId: "schedule-1",
+  scheduleId: "other-schedule-id",
   occurrenceId: null,
   gnIdentifiers: [],
   discoveryCompleted: false,
@@ -115,7 +115,7 @@ describe("Schedules", () => {
     expect(
       screen.getByRole("heading", { name: "Scraping Schedules" }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("Weekly facilities")).toHaveLength(3);
+    expect(screen.getAllByText("Weekly facilities")).toHaveLength(1);
     expect(screen.getByText("enabled")).toBeInTheDocument();
     expect(screen.getByText("Every 7 days")).toBeInTheDocument();
   });
@@ -186,6 +186,19 @@ describe("Schedules", () => {
       screen.getByRole("button", { name: "Run Weekly facilities now" }),
     ).toBeDisabled();
     expect(screen.getByText("deleted")).toBeInTheDocument();
+  });
+
+  it("disables Run now for disabled schedules", () => {
+    mocks.useScrapingSchedules.mockReturnValue(
+      schedulesQuery([{ ...schedule, isEnabled: false }]),
+    );
+
+    render(<Schedules />);
+
+    expect(
+      screen.getByRole("button", { name: "Run Weekly facilities now" }),
+    ).toBeDisabled();
+    expect(screen.getByText("disabled")).toBeInTheDocument();
   });
 
   it("lists recent executions", () => {

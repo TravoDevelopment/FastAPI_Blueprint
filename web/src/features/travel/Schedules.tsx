@@ -275,9 +275,21 @@ export function Schedules() {
   const [manualGnIds, setManualGnIds] = useState<string[]>([]);
 
   const schedules = schedulesQuery.data ?? [];
-  const totalCount = schedules.length;
+  const runningExecutions = (executionsQuery.data ?? []).filter(
+    (execution) =>
+      execution.status === "discovering" || execution.status === "running",
+  );
+  const runningExecutionScheduleIds = new Set(
+    runningExecutions
+      .map((execution) => execution.scheduleId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const displayableSchedules = schedules.filter(
+    (schedule) => !runningExecutionScheduleIds.has(schedule.id),
+  );
+  const totalCount = displayableSchedules.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const paginatedSchedules = schedules.slice(
+  const paginatedSchedules = displayableSchedules.slice(
     (page - 1) * PAGE_SIZE,
     page * PAGE_SIZE,
   );
@@ -292,14 +304,7 @@ export function Schedules() {
   const recentExecutions = [...(executionsQuery.data ?? [])]
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
     .slice(0, RECENT_RUN_LIMIT);
-  const activeRuns = (executionsQuery.data ?? []).filter(
-    (execution) =>
-      execution.status === "discovering" || execution.status === "running",
-  ).length;
-  const runningExecutions = (executionsQuery.data ?? []).filter(
-    (execution) =>
-      execution.status === "discovering" || execution.status === "running",
-  );
+  const activeRuns = runningExecutions.length;
   const scheduleNameById = new Map(
     schedules.map((schedule) => [schedule.id, schedule.name]),
   );
@@ -613,11 +618,19 @@ export function Schedules() {
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                disabled={schedule.isDeleted || isRunning}
+                                disabled={
+                                  schedule.isDeleted ||
+                                  !schedule.isEnabled ||
+                                  isRunning
+                                }
                                 onClick={() => handleRunNow(schedule)}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-400/10 text-brand-500 text-xs font-bold hover:bg-brand-400/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                                 aria-label={`Run ${schedule.name} now`}
-                                title="Run this schedule now"
+                                title={
+                                  !schedule.isEnabled
+                                    ? "Schedule is disabled. Enable it first."
+                                    : "Run this schedule now"
+                                }
                               >
                                 <Play className="w-3.5 h-3.5" />
                                 {isRunning ? "Queueing..." : "Run"}
