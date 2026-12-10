@@ -1,20 +1,22 @@
-import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Compass,
   Database,
   ExternalLink,
   MapPin,
   Search as SearchIcon,
 } from "lucide-react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
-import { EmptyState } from "../../components/Empty";
-import { Search } from "../../components/Search";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Pagination } from "../../components/common/Pagination";
+import { EmptyState } from "../../components/Empty";
+import { Search } from "../../components/Search";
 import {
   useApproveDestination,
   useDiscoverDestinations,
@@ -24,6 +26,7 @@ import {
   useCategories,
   useDestinations,
   useGnSuggestions,
+  useSourceReferences,
 } from "../../hooks/queries/travel";
 import { useDebounce } from "../../hooks/shared/useDebounce";
 import { problemMessage } from "../../lib/problem";
@@ -31,6 +34,7 @@ import type {
   DestinationCandidate,
   RecordStatus,
 } from "../../models/travel";
+import { formatDate } from "../../utils/helper";
 
 const PAGE_SIZE = 10;
 
@@ -68,6 +72,10 @@ export function Places() {
   const [statusFilter, setStatusFilter] = useState<RecordStatus | "">("");
   const [page, setPage] = useState(1);
 
+  const [expandedDestinationId, setExpandedDestinationId] = useState<
+    string | null
+  >(null);
+
   const categoriesQuery = useCategories("destination");
   const gnSuggestionsQuery = useGnSuggestions(debouncedGn);
   const destinationsQuery = useDestinations({
@@ -75,6 +83,9 @@ export function Places() {
     pageSize: PAGE_SIZE,
     name: debouncedSearch,
     status: statusFilter,
+  });
+  const destinationSourcesQuery = useSourceReferences({
+    destinationId: expandedDestinationId,
   });
 
   const discoverMutation = useDiscoverDestinations();
@@ -183,7 +194,7 @@ export function Places() {
             <div className="flex-1 w-full relative">
               <Input
                 label="GN Area (Name or Code)"
-                placeholder="Type 2+ letters, e.g. Galle Face or 498A"
+                placeholder="Type GN Division Name or Code"
                 autoComplete="off"
                 value={gnIdentifier}
                 onFocus={() => setShowSuggestions(true)}
@@ -236,7 +247,7 @@ export function Places() {
             <Button
               type="submit"
               disabled={discoverMutation.isPending}
-              className="w-full md:w-auto"
+              className="w-full md:w-auto whitespace-nowrap h-[44px] mb-2 shrink-0"
             >
               <SearchIcon className="w-4 h-4 mr-2" />
               {discoverMutation.isPending
@@ -432,72 +443,205 @@ export function Places() {
                   </tr>
                 )}
                 {!destinationsQuery.isLoading &&
-                  destinations.map((dest) => (
-                    <tr
-                      key={dest.id}
-                      className="border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors"
-                    >
-                      <td className="px-4 py-3">
-                        <p className="text-sm font-bold text-brand-600">
-                          {dest.name}
-                        </p>
-                        {dest.description && (
-                          <p className="text-xs text-gray-500 line-clamp-1 max-w-xs">
-                            {dest.description}
-                          </p>
+                  destinations.map((dest) => {
+                    const isExpanded = expandedDestinationId === dest.id;
+                    const categoryNames =
+                      dest.categoryIds
+                        .map((id) => categoryById.get(id) ?? id)
+                        .join(", ") || "—";
+                    return (
+                      <Fragment key={dest.id}>
+                        <tr
+                          onClick={() =>
+                            setExpandedDestinationId((prev) =>
+                              prev === dest.id ? null : dest.id,
+                            )
+                          }
+                          aria-expanded={isExpanded}
+                          className={`border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors cursor-pointer ${
+                            isExpanded ? "bg-brand-50/60" : ""
+                          }`}
+                        >
+                          <td className="px-4 py-3">
+                            <div className="flex items-start gap-2">
+                              {isExpanded ? (
+                                <ChevronDown className="w-4 h-4 mt-0.5 shrink-0 text-brand-500" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4 mt-0.5 shrink-0 text-gray-400" />
+                              )}
+                              <div>
+                                <p className="text-sm font-bold text-brand-600">
+                                  {dest.name}
+                                </p>
+                                {dest.description && !isExpanded && (
+                                  <p className="text-xs text-gray-500 line-clamp-1 max-w-xs">
+                                    {dest.description}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {dest.gnIdentifier}
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {categoryNames}
+                          </td>
+                          <td className="px-4 py-3 text-gray-700 font-mono text-xs">
+                            {dest.latitude.toFixed(5)},{" "}
+                            {dest.longitude.toFixed(5)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge value={dest.status} />
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={
+                                  dest.status === "approved" ||
+                                  approveMutation.isPending
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleApprove(dest.id, dest.name);
+                                }}
+                                className="w-8 h-8 rounded-lg bg-green-100 text-green-700 flex items-center justify-center hover:bg-green-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                aria-label={`Approve ${dest.name}`}
+                                title="Approve destination"
+                              >
+                                <Check className="w-4 h-4" />
+                              </button>
+                              <Button
+                                variant="outline"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate({
+                                    to: "/facilities",
+                                    search: {
+                                      destinationId: dest.id,
+                                      destinationName: dest.name,
+                                      latitude: dest.latitude,
+                                      longitude: dest.longitude,
+                                    },
+                                  });
+                                }}
+                                className="text-xs px-2.5 py-1.5"
+                              >
+                                <MapPin className="w-3.5 h-3.5 mr-1" />
+                                Facilities
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="border-b border-brand-100/50 bg-brand-50/30">
+                            <td colSpan={6} className="px-6 py-4">
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                                <div className="md:col-span-3">
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Description
+                                  </p>
+                                  <p className="text-sm text-gray-700 whitespace-pre-wrap">
+                                    {dest.description || "—"}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Destination ID
+                                  </p>
+                                  <p className="font-mono text-gray-700">
+                                    {dest.id}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    GN Division
+                                  </p>
+                                  <p className="text-gray-700">
+                                    {dest.gnIdentifier}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Coordinates
+                                  </p>
+                                  <p className="font-mono text-gray-700">
+                                    {dest.latitude}, {dest.longitude}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Categories
+                                  </p>
+                                  <p className="text-gray-700">
+                                    {categoryNames}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Created
+                                  </p>
+                                  <p className="text-gray-700">
+                                    {dest.createdAt
+                                      ? formatDate(dest.createdAt)
+                                      : "—"}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Updated
+                                  </p>
+                                  <p className="text-gray-700">
+                                    {dest.updatedAt
+                                      ? formatDate(dest.updatedAt)
+                                      : "—"}
+                                  </p>
+                                </div>
+                                <div className="md:col-span-3">
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Source References
+                                  </p>
+                                  {destinationSourcesQuery.isLoading ? (
+                                    <p className="text-gray-500">
+                                      Loading source references...
+                                    </p>
+                                  ) : (destinationSourcesQuery.data?.length ??
+                                      0) === 0 ? (
+                                    <p className="text-gray-500">—</p>
+                                  ) : (
+                                    <ul className="flex flex-col gap-1">
+                                      {destinationSourcesQuery.data?.map(
+                                        (ref) => (
+                                          <li
+                                            key={ref.id}
+                                            className="flex items-center gap-2"
+                                          >
+                                            <a
+                                              href={ref.url}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="inline-flex items-center gap-1 text-brand-500 hover:underline break-all"
+                                            >
+                                              {ref.url}
+                                              <ExternalLink className="w-3 h-3 shrink-0" />
+                                            </a>
+                                            <span className="text-[11px] uppercase font-semibold text-gray-500">
+                                              ({ref.verificationStatus})
+                                            </span>
+                                          </li>
+                                        ),
+                                      )}
+                                    </ul>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700">
-                        {dest.gnIdentifier}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700">
-                        {dest.categoryIds
-                          .map((id) => categoryById.get(id) ?? id)
-                          .join(", ") || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700 font-mono text-xs">
-                        {dest.latitude.toFixed(5)}, {dest.longitude.toFixed(5)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge value={dest.status} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={
-                              dest.status === "approved" ||
-                              approveMutation.isPending
-                            }
-                            onClick={() => handleApprove(dest.id, dest.name)}
-                            className="w-8 h-8 rounded-lg bg-green-100 text-green-700 flex items-center justify-center hover:bg-green-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                            aria-label={`Approve ${dest.name}`}
-                            title="Approve destination"
-                          >
-                            <Check className="w-4 h-4" />
-                          </button>
-                          <Button
-                            variant="outline"
-                            onClick={() =>
-                              navigate({
-                                to: "/facilities",
-                                search: {
-                                  destinationId: dest.id,
-                                  destinationName: dest.name,
-                                  latitude: dest.latitude,
-                                  longitude: dest.longitude,
-                                },
-                              })
-                            }
-                            className="text-xs px-2.5 py-1.5"
-                          >
-                            <MapPin className="w-3.5 h-3.5 mr-1" />
-                            Facilities
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                      </Fragment>
+                    );
+                  })}
                 {!destinationsQuery.isLoading && destinations.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-4 py-12 text-center">

@@ -238,3 +238,17 @@ export const scrapingJobListSchema = z.object({
   pageInfo: pageInfoSchema,
 });
 export type ScrapingJobList = z.infer<typeof scrapingJobListSchema>;
+
+export const sourceReferenceSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  destinationId: z.string().nullable(),
+  facilityId: z.string().nullable(),
+  collectedAt: z.string(),
+  verificationStatus: z.enum(["pending", "verified"]),
+});
+export type SourceReference = z.infer<typeof sourceReferenceSchema>;
+
+export const sourceReferenceListSchema = z.object({
+  sourceReferences: z.array(sourceReferenceSchema),
+});

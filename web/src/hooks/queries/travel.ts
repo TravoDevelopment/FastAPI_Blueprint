@@ -20,6 +20,8 @@ import {
   scrapingJobListSchema,
   type ScrapingSchedule,
   scrapingScheduleListSchema,
+  type SourceReference,
+  sourceReferenceListSchema,
 } from "../../models/travel";
 
 export const useCategories = (type?: CategoryType) => {
@@ -192,6 +194,32 @@ export const useParentExecutionJobs = (
         },
       );
       return scrapingJobListSchema.parse(response.data);
+    },
+  });
+};
+
+export const useSourceReferences = ({
+  destinationId,
+  facilityId,
+}: {
+  destinationId?: string | null;
+  facilityId?: string | null;
+}) => {
+  const id = destinationId ?? facilityId ?? "";
+  return useQuery({
+    queryKey: ["source-references", destinationId ? "destination" : "facility", id],
+    enabled: Boolean(destinationId || facilityId),
+    queryFn: async (): Promise<SourceReference[]> => {
+      const response = await dataAcquisitionClient.get(
+        "/v1/source-registry/source-references",
+        {
+          params: {
+            ...(destinationId ? { destinationId } : {}),
+            ...(facilityId ? { facilityId } : {}),
+          },
+        },
+      );
+      return sourceReferenceListSchema.parse(response.data).sourceReferences;
     },
   });
 };

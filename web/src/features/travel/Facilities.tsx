@@ -1,7 +1,8 @@
-import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Compass,
   Database,
   ExternalLink,
@@ -9,13 +10,14 @@ import {
   Search as SearchIcon,
   X,
 } from "lucide-react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
-import { EmptyState } from "../../components/Empty";
-import { Search } from "../../components/Search";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Pagination } from "../../components/common/Pagination";
+import { EmptyState } from "../../components/Empty";
+import { Search } from "../../components/Search";
 import {
   useApproveFacility,
   useDiscoverFacilities,
@@ -24,12 +26,15 @@ import {
 import {
   useCategories,
   useDestinationFacilities,
+  useDestinations,
   useFacilities,
+  useSourceReferences,
 } from "../../hooks/queries/travel";
 import { useDebounce } from "../../hooks/shared/useDebounce";
 import { problemMessage } from "../../lib/problem";
 import type { NearbyFacility, RecordStatus } from "../../models/travel";
 import { Route } from "../../routes/_authenticated/facilities";
+import { formatDate } from "../../utils/helper";
 
 const PAGE_SIZE = 10;
 
@@ -53,6 +58,9 @@ export function Facilities() {
   const search = Route.useSearch();
 
   // --- Discovery form state ---
+  const [selectedDestinationId, setSelectedDestinationId] = useState(
+    search.destinationId ?? "",
+  );
   const [latitude, setLatitude] = useState(
     search.latitude !== undefined ? String(search.latitude) : "",
   );
@@ -69,14 +77,32 @@ export function Facilities() {
   const debouncedSearch = useDebounce(searchText, 300);
   const [statusFilter, setStatusFilter] = useState<RecordStatus | "">("");
   const [page, setPage] = useState(1);
+  const [expandedFacilityId, setExpandedFacilityId] = useState<string | null>(
+    null,
+  );
 
   const categoriesQuery = useCategories("facility");
-  const linkedQuery = useDestinationFacilities(search.destinationId);
+  const destinationsQuery = useDestinations({ page: 1, pageSize: 100 });
+  const savedDestinations = destinationsQuery.data?.destinations ?? [];
+  const selectedDestination = savedDestinations.find(
+    (d) => d.id === selectedDestinationId,
+  );
+  const selectedDestinationName =
+    selectedDestination?.name ??
+    (selectedDestinationId === search.destinationId
+      ? search.destinationName
+      : undefined);
+  const activeDestinationId = selectedDestinationId || undefined;
+
+  const linkedQuery = useDestinationFacilities(activeDestinationId);
   const facilitiesQuery = useFacilities({
     page,
     pageSize: PAGE_SIZE,
     name: debouncedSearch,
     status: statusFilter,
+  });
+  const facilitySourcesQuery = useSourceReferences({
+    facilityId: expandedFacilityId,
   });
 
   const discoverMutation = useDiscoverFacilities();
@@ -146,13 +172,13 @@ export function Facilities() {
         categoryIds: fallbackIds,
         details: facility.details ? { summary: facility.details } : {},
         sourceUrls: facility.sourceUrls,
-        destinationId: search.destinationId,
+        destinationId: activeDestinationId,
         distanceMeters,
       });
       setSavedNames((prev) => ({ ...prev, [facility.name]: true }));
       toast.success(
-        search.destinationId
-          ? `Saved "${facility.name}" and linked to ${search.destinationName ?? "destination"}.`
+        activeDestinationId
+          ? `Saved "${facility.name}" and linked to ${selectedDestinationName ?? "destination"}.`
           : `Saved "${facility.name}" to database.`,
       );
     } catch (error) {
@@ -173,6 +199,21 @@ export function Facilities() {
   const totalCount = facilitiesQuery.data?.pageInfo.totalCount ?? 0;
   const linkedFacilities = linkedQuery.data ?? [];
 
+  const handleDestinationChange = (nextId: string) => {
+    setSelectedDestinationId(nextId);
+    if (!nextId) {
+      if (search.destinationId) {
+        navigate({ to: "/facilities", search: {} });
+      }
+      return;
+    }
+    const found = savedDestinations.find((d) => d.id === nextId);
+    if (found) {
+      setLatitude(String(found.latitude));
+      setLongitude(String(found.longitude));
+    }
+  };
+
   return (
     <main className="max-w-5xl w-full mx-auto px-6 pb-16 flex flex-col gap-8">
       <div>
@@ -185,19 +226,25 @@ export function Facilities() {
         </p>
       </div>
 
-      {search.destinationId && (
+      {activeDestinationId && (
         <div className="rounded-xl border border-brand-300 bg-brand-50 px-5 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 text-sm text-brand-700">
             <MapPin className="w-4 h-4 shrink-0" />
             <span>
               Searching facilities for{" "}
-              <strong>{search.destinationName ?? search.destinationId}</strong>{" "}
-              ({latitude}, {longitude})
+              <strong>{selectedDestinationName ?? activeDestinationId}</strong>
             </span>
           </div>
           <button
             type="button"
-            onClick={() => navigate({ to: "/facilities", search: {} })}
+            onClick={() => {
+              setSelectedDestinationId("");
+              setLatitude("");
+              setLongitude("");
+              if (search.destinationId) {
+                navigate({ to: "/facilities", search: {} });
+              }
+            }}
             className="text-xs font-semibold text-gray-600 hover:text-brand-600 inline-flex items-center gap-1 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -216,38 +263,78 @@ export function Facilities() {
         </div>
 
         <form onSubmit={handleDiscover} className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-            <Input
-              label="Latitude"
-              type="number"
-              step="any"
-              placeholder="e.g. 6.9240"
-              value={latitude}
-              onChange={(e) => setLatitude(e.target.value)}
-            />
-            <Input
-              label="Longitude"
-              type="number"
-              step="any"
-              placeholder="e.g. 79.8460"
-              value={longitude}
-              onChange={(e) => setLongitude(e.target.value)}
-            />
-            <Input
-              label="Radius (meters)"
-              type="number"
-              min={1}
-              max={50000}
-              value={radiusMeters}
-              onChange={(e) => setRadiusMeters(e.target.value)}
-            />
-            <Button type="submit" disabled={discoverMutation.isPending}>
+          <div className="flex flex-col md:flex-row gap-4 items-end">
+            <div className="flex-1 w-full flex flex-col gap-2 pb-2">
+              <label
+                htmlFor="facility-place-select"
+                className="text-sm font-bold text-gray-700 uppercase tracking-wider"
+              >
+                Place
+              </label>
+              <select
+                id="facility-place-select"
+                value={selectedDestinationId}
+                onChange={(e) => handleDestinationChange(e.target.value)}
+                className="w-full h-[44px] border-2 border-brand-200 focus:border-brand-400 rounded-lg px-4 py-2 bg-white shadow-sm text-sm font-bold text-brand-600 outline-none transition-all"
+              >
+                <option value="">Custom coordinates...</option>
+                {selectedDestinationId &&
+                  !selectedDestination &&
+                  selectedDestinationName && (
+                    <option value={selectedDestinationId}>
+                      {selectedDestinationName}
+                    </option>
+                  )}
+                {savedDestinations.map((dest) => (
+                  <option key={dest.id} value={dest.id}>
+                    {dest.name} ({dest.gnIdentifier})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="w-full md:w-44">
+              <Input
+                label="Radius (meters)"
+                type="number"
+                min={1}
+                max={50000}
+                value={radiusMeters}
+                onChange={(e) => setRadiusMeters(e.target.value)}
+                className="h-[44px]"
+              />
+            </div>
+            <Button
+              type="submit"
+              disabled={discoverMutation.isPending}
+              className="whitespace-nowrap h-[44px] mb-2 shrink-0"
+            >
               <SearchIcon className="w-4 h-4 mr-2" />
               {discoverMutation.isPending
                 ? "Searching..."
                 : "Search Facilities"}
             </Button>
           </div>
+
+          {!selectedDestinationId && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Input
+                label="Latitude"
+                type="number"
+                step="any"
+                placeholder="e.g. 6.9240"
+                value={latitude}
+                onChange={(e) => setLatitude(e.target.value)}
+              />
+              <Input
+                label="Longitude"
+                type="number"
+                step="any"
+                placeholder="e.g. 79.8460"
+                value={longitude}
+                onChange={(e) => setLongitude(e.target.value)}
+              />
+            </div>
+          )}
 
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
@@ -350,7 +437,7 @@ export function Facilities() {
                       <Database className="w-4 h-4 mr-1.5" />
                       {isSaved
                         ? "Saved"
-                        : search.destinationId
+                        : activeDestinationId
                           ? "Save & Link"
                           : "Save to Database"}
                     </Button>
@@ -363,11 +450,11 @@ export function Facilities() {
       </section>
 
       {/* --- Linked Facilities for Selected Destination --- */}
-      {search.destinationId && (
+      {activeDestinationId && (
         <section className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-4">
           <h2 className="text-lg font-bold text-brand-600">
             Linked Facilities for{" "}
-            {search.destinationName ?? "Selected Destination"}
+            {selectedDestinationName ?? "Selected Destination"}
           </h2>
           {linkedQuery.isLoading ? (
             <p className="text-sm text-gray-500">Loading linked facilities...</p>
@@ -489,44 +576,178 @@ export function Facilities() {
                   </tr>
                 )}
                 {!facilitiesQuery.isLoading &&
-                  facilities.map((fac) => (
-                    <tr
-                      key={fac.id}
-                      className="border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors"
-                    >
-                      <td className="px-4 py-3">
-                        <p className="text-sm font-bold text-brand-600">
-                          {fac.name}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-gray-700">
-                        {fac.categoryIds
-                          .map((id) => categoryById.get(id) ?? id)
-                          .join(", ") || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700 font-mono text-xs">
-                        {fac.latitude.toFixed(5)}, {fac.longitude.toFixed(5)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge value={fac.status} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          disabled={
-                            fac.status === "approved" ||
-                            approveMutation.isPending
+                  facilities.map((fac) => {
+                    const isExpanded = expandedFacilityId === fac.id;
+                    const categoryNames =
+                      fac.categoryIds
+                        .map((id) => categoryById.get(id) ?? id)
+                        .join(", ") || "—";
+                    const detailEntries = Object.entries(fac.details);
+                    return (
+                      <Fragment key={fac.id}>
+                        <tr
+                          onClick={() =>
+                            setExpandedFacilityId((prev) =>
+                              prev === fac.id ? null : fac.id,
+                            )
                           }
-                          onClick={() => handleApprove(fac.id, fac.name)}
-                          className="w-8 h-8 rounded-lg bg-green-100 text-green-700 flex items-center justify-center hover:bg-green-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                          aria-label={`Approve ${fac.name}`}
-                          title="Approve facility"
+                          aria-expanded={isExpanded}
+                          className={`border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors cursor-pointer ${
+                            isExpanded ? "bg-brand-50/60" : ""
+                          }`}
                         >
-                          <Check className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              {isExpanded ? (
+                                <ChevronDown className="w-4 h-4 shrink-0 text-brand-500" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4 shrink-0 text-gray-400" />
+                              )}
+                              <p className="text-sm font-bold text-brand-600">
+                                {fac.name}
+                              </p>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {categoryNames}
+                          </td>
+                          <td className="px-4 py-3 text-gray-700 font-mono text-xs">
+                            {fac.latitude.toFixed(5)},{" "}
+                            {fac.longitude.toFixed(5)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge value={fac.status} />
+                          </td>
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              disabled={
+                                fac.status === "approved" ||
+                                approveMutation.isPending
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleApprove(fac.id, fac.name);
+                              }}
+                              className="w-8 h-8 rounded-lg bg-green-100 text-green-700 flex items-center justify-center hover:bg-green-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              aria-label={`Approve ${fac.name}`}
+                              title="Approve facility"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="border-b border-brand-100/50 bg-brand-50/30">
+                            <td colSpan={5} className="px-6 py-4">
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                                <div className="md:col-span-3">
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Details
+                                  </p>
+                                  {detailEntries.length === 0 ? (
+                                    <p className="text-sm text-gray-500">—</p>
+                                  ) : (
+                                    <dl className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                      {detailEntries.map(([key, val]) => (
+                                        <div key={key}>
+                                          <dt className="font-semibold text-gray-600 capitalize">
+                                            {key.replace(/_/g, " ")}
+                                          </dt>
+                                          <dd className="text-sm text-gray-700 whitespace-pre-wrap">
+                                            {val}
+                                          </dd>
+                                        </div>
+                                      ))}
+                                    </dl>
+                                  )}
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Facility ID
+                                  </p>
+                                  <p className="font-mono text-gray-700">
+                                    {fac.id}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Coordinates
+                                  </p>
+                                  <p className="font-mono text-gray-700">
+                                    {fac.latitude}, {fac.longitude}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Categories
+                                  </p>
+                                  <p className="text-gray-700">
+                                    {categoryNames}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Created
+                                  </p>
+                                  <p className="text-gray-700">
+                                    {fac.createdAt
+                                      ? formatDate(fac.createdAt)
+                                      : "—"}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Updated
+                                  </p>
+                                  <p className="text-gray-700">
+                                    {fac.updatedAt
+                                      ? formatDate(fac.updatedAt)
+                                      : "—"}
+                                  </p>
+                                </div>
+                                <div className="md:col-span-3">
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                    Source References
+                                  </p>
+                                  {facilitySourcesQuery.isLoading ? (
+                                    <p className="text-gray-500">
+                                      Loading source references...
+                                    </p>
+                                  ) : (facilitySourcesQuery.data?.length ??
+                                      0) === 0 ? (
+                                    <p className="text-gray-500">—</p>
+                                  ) : (
+                                    <ul className="flex flex-col gap-1">
+                                      {facilitySourcesQuery.data?.map((ref) => (
+                                        <li
+                                          key={ref.id}
+                                          className="flex items-center gap-2"
+                                        >
+                                          <a
+                                            href={ref.url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex items-center gap-1 text-brand-500 hover:underline break-all"
+                                          >
+                                            {ref.url}
+                                            <ExternalLink className="w-3 h-3 shrink-0" />
+                                          </a>
+                                          <span className="text-[11px] uppercase font-semibold text-gray-500">
+                                            ({ref.verificationStatus})
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 {!facilitiesQuery.isLoading && facilities.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-12 text-center">
