@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 _YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 _GOOGLE_CSE_URL = "https://www.googleapis.com/customsearch/v1"
+_TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 
 
 def _secret_value(secret: SecretStr | None) -> str:
@@ -33,6 +34,7 @@ class GooglePlaceMediaProvider(PlaceMediaProvider):
         youtube_api_key: SecretStr | None = None,
         google_cse_api_key: SecretStr | None = None,
         google_cse_id: str | None = None,
+        tavily_api_key: SecretStr | None = None,
         timeout_seconds: float = 10.0,
         max_videos: int = 3,
         max_images: int = 4,
@@ -41,6 +43,7 @@ class GooglePlaceMediaProvider(PlaceMediaProvider):
         self.youtube_api_key = youtube_api_key
         self.google_cse_api_key = google_cse_api_key
         self.google_cse_id = google_cse_id.strip() if google_cse_id else ""
+        self.tavily_api_key = tavily_api_key
         self.timeout_seconds = timeout_seconds
         self.max_videos = max_videos
         self.max_images = max_images
@@ -89,6 +92,12 @@ class GooglePlaceMediaProvider(PlaceMediaProvider):
         return tuple(urls[: self.max_videos])
 
     async def _search_images(self, query: str) -> tuple[str, ...]:
+        cse_urls = await self._search_google_cse_images(query)
+        if cse_urls:
+            return cse_urls
+        return await self._search_tavily_images(query)
+
+    async def _search_google_cse_images(self, query: str) -> tuple[str, ...]:
         api_key = _secret_value(self.google_cse_api_key)
         if not api_key or not self.google_cse_id:
             return ()
@@ -119,6 +128,40 @@ class GooglePlaceMediaProvider(PlaceMediaProvider):
             link = item.get("link")
             if isinstance(link, str) and link.strip().startswith(("http://", "https://")):
                 clean = link.strip()
+                if clean not in urls:
+                    urls.append(clean)
+        return tuple(urls[: self.max_images])
+
+    async def _search_tavily_images(self, query: str) -> tuple[str, ...]:
+        api_key = _secret_value(self.tavily_api_key)
+        if not api_key:
+            return ()
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
+                response = await client.post(
+                    _TAVILY_SEARCH_URL,
+                    json={
+                        "api_key": api_key,
+                        "query": query,
+                        "max_results": self.max_images,
+                        "search_depth": "basic",
+                        "include_images": True,
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Tavily image search failed for query %r: %s", query, exc)
+            return ()
+
+        images = payload.get("images") if isinstance(payload, dict) else None
+        if not isinstance(images, list):
+            return ()
+        urls: list[str] = []
+        for item in images:
+            raw_url = item if isinstance(item, str) else item.get("url") if isinstance(item, dict) else None
+            if isinstance(raw_url, str) and raw_url.strip().startswith(("http://", "https://")):
+                clean = raw_url.strip()
                 if clean not in urls:
                     urls.append(clean)
         return tuple(urls[: self.max_images])

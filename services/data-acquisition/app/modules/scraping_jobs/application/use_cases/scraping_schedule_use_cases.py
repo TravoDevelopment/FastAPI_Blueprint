@@ -2,10 +2,11 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from app.modules.scraping_jobs.application.ports import (
+    GnDivisionGroupProvider,
     ScheduleOccurrenceRepository,
     ScrapingScheduleRepository,
 )
@@ -21,6 +22,7 @@ from app.modules.scraping_jobs.domain.value_objects import (
     OccurrenceKey,
     ScheduleFrequency,
     ScheduleName,
+    ScheduleType,
 )
 
 Clock = Callable[[], datetime]
@@ -38,8 +40,22 @@ class CreateScrapingScheduleCommand:
     name: str
     next_run_at: datetime
     frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY
+    schedule_type: ScheduleType = ScheduleType.FACILITY
     interval_days: int = 7
     gn_identifiers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CreateBulkScrapingSchedulesCommand:
+    """Input for creating staggered schedules across GN division groups."""
+
+    next_run_at: datetime
+    name_prefix: str = ""
+    frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY
+    schedule_type: ScheduleType = ScheduleType.PLACE
+    interval_days: int = 7
+    group_indices: tuple[int, ...] = ()
+    enable_immediately: bool = False
 
 
 class ScrapingScheduleUseCases:
@@ -49,10 +65,12 @@ class ScrapingScheduleUseCases:
         self,
         repository: ScrapingScheduleRepository,
         occurrence_repository: ScheduleOccurrenceRepository,
+        gn_group_provider: GnDivisionGroupProvider | None = None,
         clock: Clock = utc_now,
     ) -> None:
         self.repository = repository
         self.occurrence_repository = occurrence_repository
+        self.gn_group_provider = gn_group_provider
         self.clock = clock
 
     async def get(self, schedule_id: UUID) -> ScrapingSchedule:
@@ -112,11 +130,57 @@ class ScrapingScheduleUseCases:
             next_run_at=command.next_run_at,
             at=self.clock(),
             frequency=command.frequency,
+            schedule_type=command.schedule_type,
             interval_days=command.interval_days,
             gn_identifiers=command.gn_identifiers,
         )
         await self.repository.add(schedule)
         return schedule
+
+    async def create_bulk_for_groups(self, command: CreateBulkScrapingSchedulesCommand) -> list[ScrapingSchedule]:
+        """Creates one staggered schedule per GN division group spread across `interval_days`."""
+        if command.frequency is not ScheduleFrequency.WEEKLY:
+            raise InvalidScheduleFrequency("Only weekly recurrence is supported")
+        if not 1 <= command.interval_days <= 365:
+            raise InvalidScheduleInterval("Schedule interval must be between 1 and 365 days")
+        if self.gn_group_provider is None:
+            raise RuntimeError("GnDivisionGroupProvider is not configured")
+
+        all_groups = await self.gn_group_provider.list_groups()
+        if command.group_indices:
+            wanted = set(command.group_indices)
+            groups = [g for g in all_groups if g.group_index in wanted]
+        else:
+            groups = all_groups
+
+        if not groups:
+            raise ValueError("No GN division groups found")
+
+        default_prefix = "Place Discovery" if command.schedule_type is ScheduleType.PLACE else "Facility Search"
+        prefix = " ".join(command.name_prefix.split()) or default_prefix
+        total_minutes = command.interval_days * 24 * 60
+        total_groups = len(groups)
+        now = self.clock()
+
+        created: list[ScrapingSchedule] = []
+        for idx, group in enumerate(groups):
+            offset_minutes = (total_minutes * idx) // total_groups if total_groups > 1 else 0
+            staggered_run = command.next_run_at + timedelta(minutes=offset_minutes)
+            raw_name = f"{prefix} - {group.group_name}"[:120]
+            schedule = ScrapingSchedule.create(
+                name=ScheduleName(raw_name),
+                next_run_at=staggered_run,
+                at=now,
+                frequency=command.frequency,
+                schedule_type=command.schedule_type,
+                interval_days=command.interval_days,
+                gn_identifiers=group.gn_identifiers,
+            )
+            if command.enable_immediately:
+                schedule.enable(at=now)
+            await self.repository.add(schedule)
+            created.append(schedule)
+        return created
 
     async def enable(self, schedule_id: UUID) -> ScrapingSchedule:
         """Enables an existing schedule."""

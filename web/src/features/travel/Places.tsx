@@ -37,7 +37,6 @@ import type {
   DestinationDescription,
   RecordStatus,
 } from "../../models/travel";
-import { formatDate } from "../../utils/helper";
 
 const PAGE_SIZE = 10;
 
@@ -154,6 +153,7 @@ function PlaceMediaSection({
                   src={url}
                   alt={placeName}
                   loading="lazy"
+                  referrerPolicy="no-referrer"
                   onError={(e) => {
                     e.currentTarget.parentElement!.style.display = "none";
                   }}
@@ -189,6 +189,7 @@ function PlaceMediaSection({
                       src={thumb}
                       alt={`${placeName} video`}
                       loading="lazy"
+                      referrerPolicy="no-referrer"
                       className="w-16 h-10 object-cover rounded shrink-0"
                     />
                   )}
@@ -717,8 +718,8 @@ export function Places() {
                         {isExpanded && (
                           <tr className="border-b border-brand-100/50 bg-brand-50/30">
                             <td colSpan={6} className="px-6 py-4">
-                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                                <div className="md:col-span-3">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                                <div className="md:col-span-2">
                                   <p className="font-bold uppercase tracking-wider text-gray-500 mb-2">
                                     Description
                                   </p>
@@ -728,7 +729,7 @@ export function Places() {
                                 </div>
                                 {(dest.imageUrls.length > 0 ||
                                   dest.youtubeUrls.length > 0) && (
-                                  <div className="md:col-span-3">
+                                  <div className="md:col-span-2">
                                     <PlaceMediaSection
                                       imageUrls={dest.imageUrls}
                                       youtubeUrls={dest.youtubeUrls}
@@ -736,22 +737,6 @@ export function Places() {
                                     />
                                   </div>
                                 )}
-                                <div>
-                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
-                                    Destination ID
-                                  </p>
-                                  <p className="font-mono text-gray-700">
-                                    {dest.id}
-                                  </p>
-                                </div>
-                                <div>
-                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
-                                    GN Division
-                                  </p>
-                                  <p className="text-gray-700">
-                                    {dest.gnIdentifier}
-                                  </p>
-                                </div>
                                 <div>
                                   <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
                                     Coordinates
@@ -768,27 +753,7 @@ export function Places() {
                                     {categoryNames}
                                   </p>
                                 </div>
-                                <div>
-                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
-                                    Created
-                                  </p>
-                                  <p className="text-gray-700">
-                                    {dest.createdAt
-                                      ? formatDate(dest.createdAt)
-                                      : "—"}
-                                  </p>
-                                </div>
-                                <div>
-                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
-                                    Updated
-                                  </p>
-                                  <p className="text-gray-700">
-                                    {dest.updatedAt
-                                      ? formatDate(dest.updatedAt)
-                                      : "—"}
-                                  </p>
-                                </div>
-                                <div className="md:col-span-3">
+                                <div className="md:col-span-2">
                                   <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
                                     Source References
                                   </p>

@@ -10,6 +10,8 @@ import {
   destinationListSchema,
   type FacilityList,
   facilityListSchema,
+  type GnDivisionGroupList,
+  gnDivisionGroupListSchema,
   type GnSuggestion,
   gnSuggestionListSchema,
   type LinkedFacility,
@@ -194,6 +196,19 @@ export const useParentExecutionJobs = (
         },
       );
       return scrapingJobListSchema.parse(response.data);
+    },
+  });
+};
+
+export const useGnDivisionGroups = (enabled = true) => {
+  return useQuery({
+    queryKey: ["gn-division-groups"],
+    enabled,
+    queryFn: async (): Promise<GnDivisionGroupList> => {
+      const response = await dataAcquisitionClient.get(
+        "/v1/discovery/gn-division-groups",
+      );
+      return gnDivisionGroupListSchema.parse(response.data);
     },
   });
 };

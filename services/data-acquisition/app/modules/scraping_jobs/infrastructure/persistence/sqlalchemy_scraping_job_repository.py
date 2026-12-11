@@ -40,6 +40,7 @@ from app.modules.scraping_jobs.domain.value_objects import (
     ScheduleFrequency,
     ScheduleName,
     ScheduleOccurrenceStatus,
+    ScheduleType,
     ScrapingJobStatus,
     TriggerType,
 )
@@ -285,6 +286,7 @@ class SqlAlchemyScrapingScheduleRepository(_SqlAlchemyRepository, ScrapingSchedu
             id=schedule.id,
             name=schedule.name.value,
             frequency=schedule.frequency.value,
+            schedule_type=schedule.schedule_type.value,
             interval_days=schedule.interval_days,
             next_run_at=schedule.next_run_at,
             gn_identifiers=list(schedule.gn_identifiers),
@@ -301,6 +303,7 @@ class SqlAlchemyScrapingScheduleRepository(_SqlAlchemyRepository, ScrapingSchedu
             id=row.id,
             name=ScheduleName(row.name),
             frequency=ScheduleFrequency(row.frequency),
+            schedule_type=ScheduleType(row.schedule_type),
             interval_days=row.interval_days,
             next_run_at=row.next_run_at,
             gn_identifiers=tuple(row.gn_identifiers or ()),
@@ -333,6 +336,7 @@ class SqlAlchemyParentExecutionRepository(_SqlAlchemyRepository, ParentExecution
         if row is None:
             raise ParentExecutionNotFound()
         row.trigger_type = parent.trigger_type.value
+        row.schedule_type = parent.schedule_type.value
         row.status = parent.status.value
         row.schedule_id = parent.schedule_id
         row.occurrence_id = parent.occurrence_id
@@ -353,6 +357,7 @@ class SqlAlchemyParentExecutionRepository(_SqlAlchemyRepository, ParentExecution
         return ParentExecutionModel(
             id=parent.id,
             trigger_type=parent.trigger_type.value,
+            schedule_type=parent.schedule_type.value,
             status=parent.status.value,
             schedule_id=parent.schedule_id,
             occurrence_id=parent.occurrence_id,
@@ -373,6 +378,7 @@ class SqlAlchemyParentExecutionRepository(_SqlAlchemyRepository, ParentExecution
         return ParentExecution(
             id=row.id,
             trigger_type=TriggerType(row.trigger_type),
+            schedule_type=ScheduleType(row.schedule_type),
             status=ParentExecutionStatus(row.status),
             schedule_id=row.schedule_id,
             occurrence_id=row.occurrence_id,

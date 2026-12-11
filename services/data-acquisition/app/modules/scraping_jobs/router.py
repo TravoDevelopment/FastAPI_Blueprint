@@ -10,6 +10,7 @@ from platform_kit.http.pagination import PageInfo, Pagination
 
 from app.core.security import rate_limit
 from app.modules.scraping_jobs.application.use_cases import (
+    CreateBulkScrapingSchedulesCommand,
     CreateScrapingScheduleCommand,
     FailScrapingJobCommand,
     ParentExecutionUseCases,
@@ -24,7 +25,9 @@ from app.modules.scraping_jobs.schemas import (
     AllScheduleOccurrencesResponse,
     AllScrapingJobsResponse,
     AllScrapingSchedulesResponse,
+    BulkScrapingSchedulesResponse,
     ClaimScheduleOccurrenceRequest,
+    CreateBulkScrapingSchedulesRequest,
     CreatedScrapingJobsResponse,
     CreateScrapingScheduleRequest,
     FailScrapingJobRequest,
@@ -270,11 +273,40 @@ async def create_scraping_schedule(
             name=body.name,
             next_run_at=body.next_run_at,
             frequency=body.frequency,
+            schedule_type=body.schedule_type,
             interval_days=body.interval_days,
             gn_identifiers=tuple(body.gn_identifiers),
         )
     )
     return ScrapingScheduleResponse.from_entity(schedule)
+
+
+@router.post(
+    "/scraping-schedules:bulk",
+    status_code=status.HTTP_201_CREATED,
+    response_model=BulkScrapingSchedulesResponse,
+    operation_id="createBulkScrapingSchedules",
+    summary="Create staggered scraping schedules for GN division groups",
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def create_bulk_scraping_schedules(
+    body: CreateBulkScrapingSchedulesRequest,
+    use_cases: ScrapingScheduleUseCases = Depends(Provide[SCHEDULE_USE_CASES]),
+) -> BulkScrapingSchedulesResponse:
+    schedules = await use_cases.create_bulk_for_groups(
+        CreateBulkScrapingSchedulesCommand(
+            name_prefix=body.name_prefix,
+            next_run_at=body.next_run_at,
+            frequency=body.frequency,
+            schedule_type=body.schedule_type,
+            interval_days=body.interval_days,
+            group_indices=tuple(body.group_indices),
+            enable_immediately=body.enable_immediately,
+        )
+    )
+    items = [ScrapingScheduleResponse.from_entity(schedule) for schedule in schedules]
+    return BulkScrapingSchedulesResponse(items=items, created_count=len(items))
 
 
 @router.post(
@@ -388,6 +420,7 @@ async def start_parent_execution(
             trigger_type=body.trigger_type,
             schedule_id=body.schedule_id,
             occurrence_id=body.occurrence_id,
+            schedule_type=body.schedule_type,
             gn_identifiers=tuple(body.gn_identifiers),
         )
     )

@@ -16,6 +16,7 @@ import { Modal } from "../../components/common/Modal";
 import { Pagination } from "../../components/common/Pagination";
 import { EmptyState } from "../../components/Empty";
 import {
+  useCreateBulkScrapingSchedules,
   useCreateScrapingSchedule,
   useDeleteScrapingSchedule,
   useDisableScrapingSchedule,
@@ -25,6 +26,7 @@ import {
   useStartManualExecution,
 } from "../../hooks/mutations/travel";
 import {
+  useGnDivisionGroups,
   useGnSuggestions,
   useParentExecutionJobs,
   useParentExecutions,
@@ -36,6 +38,7 @@ import { problemMessage } from "../../lib/problem";
 import type {
   ParentExecution,
   ParentExecutionStatus,
+  ScheduleType,
   ScrapingJob,
   ScrapingJobStatus,
   ScrapingSchedule,
@@ -100,7 +103,25 @@ function formatGnScope(gnIdentifiers: string[]) {
   if (gnIdentifiers.length === 0) {
     return "All GN divisions";
   }
+  if (gnIdentifiers.length > 5) {
+    return `${gnIdentifiers.length} GN divisions (${gnIdentifiers.slice(0, 3).join(", ")}, …)`;
+  }
   return gnIdentifiers.join(", ");
+}
+
+function ScheduleTypeBadge({ scheduleType }: { scheduleType: ScheduleType }) {
+  const isPlace = scheduleType === "place";
+  return (
+    <span
+      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+        isPlace
+          ? "bg-purple-100 text-purple-700"
+          : "bg-sky-100 text-sky-700"
+      }`}
+    >
+      {isPlace ? "Place + Facilities" : "Facility"}
+    </span>
+  );
 }
 
 const jobStatusStyles: Record<ScrapingJobStatus, string> = {
@@ -251,6 +272,7 @@ export function Schedules() {
   const executionsQuery = useParentExecutions();
   const runNowMutation = useRunScrapingScheduleNow();
   const createScheduleMutation = useCreateScrapingSchedule();
+  const createBulkSchedulesMutation = useCreateBulkScrapingSchedules();
   const startManualMutation = useStartManualExecution();
   const enableMutation = useEnableScrapingSchedule();
   const disableMutation = useDisableScrapingSchedule();
@@ -274,9 +296,19 @@ export function Schedules() {
     useState<ScrapingSchedule | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [scheduleName, setScheduleName] = useState("");
+  const [scheduleType, setScheduleType] = useState<ScheduleType>("facility");
   const [nextRunAt, setNextRunAt] = useState(defaultNextRunLocal);
   const [intervalDays, setIntervalDays] = useState(7);
   const [scheduleGnIds, setScheduleGnIds] = useState<string[]>([]);
+
+  const [showBulkForm, setShowBulkForm] = useState(false);
+  const [bulkScheduleType, setBulkScheduleType] =
+    useState<ScheduleType>("place");
+  const [bulkNamePrefix, setBulkNamePrefix] = useState("Place Discovery");
+  const [bulkGroupIndex, setBulkGroupIndex] = useState<string>("all");
+  const [bulkNextRunAt, setBulkNextRunAt] = useState(defaultNextRunLocal);
+  const [bulkIntervalDays, setBulkIntervalDays] = useState(7);
+  const gnGroupsQuery = useGnDivisionGroups(isAdmin && showBulkForm);
 
   const [showManualForm, setShowManualForm] = useState(false);
   const [manualGnIds, setManualGnIds] = useState<string[]>([]);
@@ -384,17 +416,45 @@ export function Schedules() {
       const created = await createScheduleMutation.mutateAsync({
         name: trimmed,
         nextRunAt: parsedDate.toISOString(),
+        scheduleType,
         intervalDays,
         gnIdentifiers: scheduleGnIds,
       });
       toast.success(`Created schedule "${created.name}".`);
       setScheduleName("");
+      setScheduleType("facility");
       setNextRunAt(defaultNextRunLocal());
       setIntervalDays(7);
       setScheduleGnIds([]);
       setShowCreateForm(false);
     } catch (error) {
       toast.error(problemMessage(error, "Failed to create schedule."));
+    }
+  };
+
+  const handleBulkCreateSchedules = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedDate = new Date(bulkNextRunAt);
+    if (Number.isNaN(parsedDate.getTime())) {
+      toast.error("Please choose a valid next run date and time.");
+      return;
+    }
+    const groupIndices =
+      bulkGroupIndex === "all" ? [] : [Number(bulkGroupIndex)];
+    try {
+      const result = await createBulkSchedulesMutation.mutateAsync({
+        namePrefix: bulkNamePrefix,
+        nextRunAt: parsedDate.toISOString(),
+        scheduleType: bulkScheduleType,
+        intervalDays: bulkIntervalDays,
+        groupIndices,
+      });
+      toast.success(
+        `Created ${result.createdCount} staggered schedule${result.createdCount === 1 ? "" : "s"}.`,
+      );
+      setShowBulkForm(false);
+    } catch (error) {
+      toast.error(problemMessage(error, "Failed to create group schedules."));
     }
   };
 
@@ -479,16 +539,169 @@ export function Schedules() {
             <h2 className="text-lg font-bold text-brand-600">Schedules</h2>
           </div>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {showCreateForm ? "Cancel" : "Create schedule"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBulkForm((prev) => !prev);
+                  setShowCreateForm(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-300 bg-brand-50 text-brand-700 text-xs font-bold hover:bg-brand-100 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {showBulkForm ? "Cancel" : "Create group schedules"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateForm((prev) => !prev);
+                  setShowBulkForm(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {showCreateForm ? "Cancel" : "Create schedule"}
+              </button>
+            </div>
           )}
         </div>
+
+        {isAdmin && showBulkForm && (
+          <form
+            onSubmit={handleBulkCreateSchedules}
+            className="rounded-xl border border-brand-200 bg-brand-50/40 p-4 grid grid-cols-1 md:grid-cols-6 gap-3 items-end"
+          >
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="bulk-schedule-type"
+                className="text-xs font-bold uppercase tracking-wider text-gray-600"
+              >
+                Schedule type
+              </label>
+              <select
+                id="bulk-schedule-type"
+                value={bulkScheduleType}
+                onChange={(e) => {
+                  const nextType = e.target.value as ScheduleType;
+                  setBulkScheduleType(nextType);
+                  setBulkNamePrefix(
+                    nextType === "place"
+                      ? "Place Discovery"
+                      : "Facility Search",
+                  );
+                }}
+                className="px-3 py-2 rounded-lg border border-brand-200 bg-white text-sm text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-400"
+              >
+                <option value="place">Place + Facilities</option>
+                <option value="facility">Facility Search</option>
+              </select>
+            </div>
+            <div className="md:col-span-2 flex flex-col gap-1">
+              <label
+                htmlFor="bulk-schedule-name"
+                className="text-xs font-bold uppercase tracking-wider text-gray-600"
+              >
+                Schedule name prefix
+              </label>
+              <input
+                id="bulk-schedule-name"
+                type="text"
+                maxLength={80}
+                value={bulkNamePrefix}
+                onChange={(e) => setBulkNamePrefix(e.target.value)}
+                placeholder="Place Discovery"
+                className="px-3 py-2 rounded-lg border border-brand-200 bg-white text-sm text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-400"
+              />
+            </div>
+            <div className="md:col-span-2 flex flex-col gap-1">
+              <label
+                htmlFor="bulk-gn-group"
+                className="text-xs font-bold uppercase tracking-wider text-gray-600"
+              >
+                GN division group
+              </label>
+              <select
+                id="bulk-gn-group"
+                value={bulkGroupIndex}
+                onChange={(e) => setBulkGroupIndex(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-brand-200 bg-white text-sm text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-400"
+              >
+                <option value="all">
+                  All Groups ({gnGroupsQuery.data?.groups.length ?? 0} groups,{" "}
+                  {gnGroupsQuery.data?.totalDivisions ?? 0} divisions)
+                </option>
+                {(gnGroupsQuery.data?.groups ?? []).map((group) => (
+                  <option key={group.groupIndex} value={group.groupIndex}>
+                    {group.groupName} ({group.divisionCount} divisions
+                    {group.districts.length > 0
+                      ? ` · ${group.districts.slice(0, 2).join(", ")}`
+                      : ""}
+                    )
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="bulk-interval"
+                className="text-xs font-bold uppercase tracking-wider text-gray-600"
+              >
+                Interval (days)
+              </label>
+              <input
+                id="bulk-interval"
+                type="number"
+                min={1}
+                max={365}
+                required
+                value={bulkIntervalDays}
+                onChange={(e) =>
+                  setBulkIntervalDays(Math.max(1, Number(e.target.value) || 1))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-brand-200 bg-white text-sm text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-400"
+              />
+            </div>
+            <div className="md:col-span-2 flex flex-col gap-1">
+              <label
+                htmlFor="bulk-next-run"
+                className="text-xs font-bold uppercase tracking-wider text-gray-600"
+              >
+                First run date
+              </label>
+              <input
+                id="bulk-next-run"
+                type="datetime-local"
+                required
+                value={bulkNextRunAt}
+                onChange={(e) => setBulkNextRunAt(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-brand-200 bg-white text-sm text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-400"
+              />
+            </div>
+            <div className="md:col-span-3 text-xs text-gray-600 self-center">
+              {gnGroupsQuery.isLoading
+                ? "Loading GN division groups..."
+                : bulkGroupIndex === "all" &&
+                    (gnGroupsQuery.data?.groups.length ?? 0) > 1
+                  ? `Creates ${gnGroupsQuery.data!.groups.length} schedules staggered every ~${Math.max(1, Math.round((bulkIntervalDays * 24 * 60) / gnGroupsQuery.data!.groups.length))} min across ${bulkIntervalDays} day${bulkIntervalDays === 1 ? "" : "s"}.`
+                  : "Creates 1 schedule for the selected GN division group."}
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={
+                  createBulkSchedulesMutation.isPending ||
+                  gnGroupsQuery.isLoading ||
+                  (gnGroupsQuery.data?.groups.length ?? 0) === 0
+                }
+                className="px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                {createBulkSchedulesMutation.isPending
+                  ? "Creating..."
+                  : "Create"}
+              </button>
+            </div>
+          </form>
+        )}
 
         {isAdmin && showCreateForm && (
           <form
@@ -624,9 +837,14 @@ export function Schedules() {
                         className="border-b border-brand-100/50 hover:bg-brand-50/40 transition-colors"
                       >
                         <td className="px-4 py-3">
-                          <p className="text-sm font-bold text-brand-600">
-                            {schedule.name}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-bold text-brand-600">
+                              {schedule.name}
+                            </p>
+                            <ScheduleTypeBadge
+                              scheduleType={schedule.scheduleType}
+                            />
+                          </div>
                           <p className="text-xs text-gray-500">
                             {formatGnScope(schedule.gnIdentifiers)} ·{" "}
                             <span className="font-mono">

@@ -154,10 +154,30 @@ export const gnSuggestionListSchema = z.object({
 export const scheduleFrequencySchema = z.literal("weekly");
 export type ScheduleFrequency = z.infer<typeof scheduleFrequencySchema>;
 
+export const scheduleTypeSchema = z.enum(["facility", "place"]);
+export type ScheduleType = z.infer<typeof scheduleTypeSchema>;
+
+export const gnDivisionGroupSchema = z.object({
+  groupIndex: z.number(),
+  groupName: z.string(),
+  divisionCount: z.number(),
+  gnIdentifiers: z.array(z.string()),
+  sampleNames: z.array(z.string()),
+  districts: z.array(z.string()),
+});
+export type GnDivisionGroup = z.infer<typeof gnDivisionGroupSchema>;
+
+export const gnDivisionGroupListSchema = z.object({
+  groups: z.array(gnDivisionGroupSchema),
+  totalDivisions: z.number(),
+});
+export type GnDivisionGroupList = z.infer<typeof gnDivisionGroupListSchema>;
+
 export const scrapingScheduleSchema = z.object({
   id: z.string(),
   name: z.string(),
   frequency: scheduleFrequencySchema,
+  scheduleType: scheduleTypeSchema.default("facility"),
   intervalDays: z.number(),
   nextRunAt: z.string(),
   gnIdentifiers: z.array(z.string()).default([]),
@@ -173,6 +193,14 @@ export const scrapingScheduleListSchema = z.object({
   totalCount: z.number(),
 });
 export type ScrapingScheduleList = z.infer<typeof scrapingScheduleListSchema>;
+
+export const bulkScrapingSchedulesResponseSchema = z.object({
+  items: z.array(scrapingScheduleSchema),
+  createdCount: z.number(),
+});
+export type BulkScrapingSchedulesResponse = z.infer<
+  typeof bulkScrapingSchedulesResponseSchema
+>;
 
 export const triggerTypeSchema = z.enum(["scheduled", "manual"]);
 export type TriggerType = z.infer<typeof triggerTypeSchema>;
@@ -190,6 +218,7 @@ export type ParentExecutionStatus = z.infer<typeof parentExecutionStatusSchema>;
 export const parentExecutionSchema = z.object({
   id: z.string(),
   triggerType: triggerTypeSchema,
+  scheduleType: scheduleTypeSchema.default("facility"),
   status: parentExecutionStatusSchema,
   scheduleId: z.string().nullable(),
   occurrenceId: z.string().nullable(),

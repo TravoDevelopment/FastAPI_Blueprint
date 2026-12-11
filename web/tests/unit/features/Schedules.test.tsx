@@ -9,10 +9,12 @@ const mocks = vi.hoisted(() => ({
   useParentExecutions: vi.fn(),
   useParentExecutionJobs: vi.fn(),
   useGnSuggestions: vi.fn(),
+  useGnDivisionGroups: vi.fn(() => ({ data: { groups: [], totalDivisions: 0 }, isLoading: false })),
   runNow: vi.fn(),
   enableSchedule: vi.fn(),
   disableSchedule: vi.fn(),
   createSchedule: vi.fn(),
+  createBulkSchedules: vi.fn(),
   deleteSchedule: vi.fn(),
   startManual: vi.fn(),
   reconcileExecution: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock("@/hooks/queries/travel", () => ({
   useParentExecutions: mocks.useParentExecutions,
   useParentExecutionJobs: mocks.useParentExecutionJobs,
   useGnSuggestions: mocks.useGnSuggestions,
+  useGnDivisionGroups: mocks.useGnDivisionGroups,
 }));
 vi.mock("@/hooks/mutations/travel", () => ({
   useRunScrapingScheduleNow: () => ({
@@ -42,6 +45,10 @@ vi.mock("@/hooks/mutations/travel", () => ({
   }),
   useCreateScrapingSchedule: () => ({
     mutateAsync: mocks.createSchedule,
+    isPending: false,
+  }),
+  useCreateBulkScrapingSchedules: () => ({
+    mutateAsync: mocks.createBulkSchedules,
     isPending: false,
   }),
   useDeleteScrapingSchedule: () => ({
@@ -67,6 +74,7 @@ const schedule: ScrapingSchedule = {
   id: "schedule-1",
   name: "Weekly facilities",
   frequency: "weekly",
+  scheduleType: "facility",
   intervalDays: 7,
   nextRunAt: "2026-01-08T10:00:00Z",
   gnIdentifiers: [],
@@ -79,6 +87,7 @@ const schedule: ScrapingSchedule = {
 const parentExecution: ParentExecution = {
   id: "abcdef1234567890",
   triggerType: "manual",
+  scheduleType: "facility",
   status: "discovering",
   scheduleId: "other-schedule-id",
   occurrenceId: null,

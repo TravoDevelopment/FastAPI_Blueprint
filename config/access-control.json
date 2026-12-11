@@ -132,6 +132,7 @@
           "failScrapingJob",
           "cancelScrapingJob",
           "createScrapingSchedule",
+          "createBulkScrapingSchedules",
           "getScrapingSchedule",
           "listAllScrapingSchedules",
           "enableScrapingSchedule",

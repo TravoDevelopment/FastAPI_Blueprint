@@ -46,6 +46,7 @@ class RunScrapingScheduleNow:
         parent = ParentExecution.start(
             trigger_type=TriggerType.MANUAL,
             schedule_id=schedule.id,
+            schedule_type=schedule.schedule_type,
             gn_identifiers=schedule.gn_identifiers,
             at=self.clock(),
         )

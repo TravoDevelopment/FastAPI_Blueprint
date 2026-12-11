@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import dataAcquisitionClient from "../../lib/dataAcquisitionClient";
 import {
+  type BulkScrapingSchedulesResponse,
+  bulkScrapingSchedulesResponseSchema,
   type Destination,
   type DestinationDescription,
   type DestinationDiscoveryResponse,
@@ -13,6 +15,7 @@ import {
   facilitySchema,
   type ParentExecution,
   parentExecutionSchema,
+  type ScheduleType,
   type ScrapingSchedule,
   scrapingScheduleSchema,
 } from "../../models/travel";
@@ -283,6 +286,7 @@ export const useDisableScrapingSchedule = () => {
 export interface CreateScrapingScheduleInput {
   name: string;
   nextRunAt: string;
+  scheduleType?: ScheduleType;
   intervalDays: number;
   gnIdentifiers?: string[];
 }
@@ -298,11 +302,47 @@ export const useCreateScrapingSchedule = () => {
           name: input.name.trim(),
           nextRunAt: input.nextRunAt,
           frequency: "weekly",
+          scheduleType: input.scheduleType ?? "facility",
           intervalDays: input.intervalDays,
           gnIdentifiers: input.gnIdentifiers ?? [],
         },
       );
       return scrapingScheduleSchema.parse(response.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });
+    },
+  });
+};
+
+export interface CreateBulkScrapingSchedulesInput {
+  namePrefix: string;
+  nextRunAt: string;
+  scheduleType: ScheduleType;
+  intervalDays: number;
+  groupIndices?: number[];
+  enableImmediately?: boolean;
+}
+
+export const useCreateBulkScrapingSchedules = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      input: CreateBulkScrapingSchedulesInput,
+    ): Promise<BulkScrapingSchedulesResponse> => {
+      const response = await dataAcquisitionClient.post(
+        "/v1/scraping-schedules:bulk",
+        {
+          namePrefix: input.namePrefix.trim(),
+          nextRunAt: input.nextRunAt,
+          frequency: "weekly",
+          scheduleType: input.scheduleType,
+          intervalDays: input.intervalDays,
+          groupIndices: input.groupIndices ?? [],
+          enableImmediately: input.enableImmediately ?? false,
+        },
+      );
+      return bulkScrapingSchedulesResponseSchema.parse(response.data);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["scraping-schedules"] });

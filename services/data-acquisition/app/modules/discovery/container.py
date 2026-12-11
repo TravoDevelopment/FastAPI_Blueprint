@@ -55,6 +55,7 @@ class DiscoveryContainer(containers.DeclarativeContainer):
         youtube_api_key=config.YOUTUBE_API_KEY,
         google_cse_api_key=config.GOOGLE_CSE_API_KEY,
         google_cse_id=config.GOOGLE_CSE_ID,
+        tavily_api_key=config.TAVILY_API_KEY,
         timeout_seconds=config.MEDIA_SEARCH_TIMEOUT_SECONDS,
     )
     registry_gateway = providers.Factory(SourceRegistryGateway, source_registry=source_registry_use_cases)

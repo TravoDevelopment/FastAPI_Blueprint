@@ -9,11 +9,13 @@ from app.modules.scraping_jobs.application.use_cases.scraping_job_use_cases impo
     ScrapingJobUseCases,
 )
 from app.modules.scraping_jobs.application.use_cases.scraping_schedule_use_cases import (
+    CreateBulkScrapingSchedulesCommand,
     CreateScrapingScheduleCommand,
     ScrapingScheduleUseCases,
 )
 
 __all__ = [
+    "CreateBulkScrapingSchedulesCommand",
     "CreateScrapingScheduleCommand",
     "FailScrapingJobCommand",
     "ParentExecutionUseCases",

@@ -32,6 +32,7 @@ class ScrapingScheduleModel(AuditColumnsMixin, Base):
 
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     frequency: Mapped[str] = mapped_column(String(24), nullable=False)
+    schedule_type: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'facility'"))
     interval_days: Mapped[int] = mapped_column(Integer, nullable=False)
     next_run_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     gn_identifiers: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
@@ -58,6 +59,7 @@ class ParentExecutionModel(AuditColumnsMixin, Base):
     )
 
     trigger_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    schedule_type: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'facility'"))
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     schedule_id: Mapped[UUID | None] = mapped_column(
         PostgreSQLUUID(as_uuid=True),

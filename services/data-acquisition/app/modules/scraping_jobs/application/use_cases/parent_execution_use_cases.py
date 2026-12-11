@@ -9,6 +9,7 @@ from app.modules.scraping_jobs.application.ports import (
     DiscoverySnapshotRepository,
     EventPublisher,
     ParentExecutionRepository,
+    PlaceDiscoveryPort,
     ScheduleOccurrenceRepository,
     ScrapingJobRepository,
     ScrapingScheduleRepository,
@@ -23,6 +24,7 @@ from app.modules.scraping_jobs.domain.value_objects import (
     TERMINAL_JOB_STATUSES,
     ParentExecutionStatus,
     ScheduleOccurrenceStatus,
+    ScheduleType,
     TriggerType,
 )
 
@@ -41,6 +43,7 @@ class StartParentExecutionCommand:
     trigger_type: TriggerType
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
+    schedule_type: ScheduleType = ScheduleType.FACILITY
     gn_identifiers: tuple[str, ...] = ()
 
 
@@ -56,6 +59,7 @@ class ParentExecutionUseCases:
         discovery_snapshot_repository: DiscoverySnapshotRepository,
         job_use_cases: ScrapingJobUseCases | None = None,
         schedule_repository: ScrapingScheduleRepository | None = None,
+        place_discovery: PlaceDiscoveryPort | None = None,
         clock: Clock = utc_now,
     ) -> None:
         self.repository = repository
@@ -65,6 +69,7 @@ class ParentExecutionUseCases:
         self.discovery_snapshot_repository = discovery_snapshot_repository
         self.job_use_cases = job_use_cases
         self.schedule_repository = schedule_repository
+        self.place_discovery = place_discovery
         self.clock = clock
 
     async def get(self, parent_execution_id: UUID) -> ParentExecution:
@@ -84,6 +89,7 @@ class ParentExecutionUseCases:
             trigger_type=command.trigger_type,
             schedule_id=command.schedule_id,
             occurrence_id=command.occurrence_id,
+            schedule_type=command.schedule_type,
             gn_identifiers=command.gn_identifiers,
             at=self.clock(),
         )
@@ -106,6 +112,7 @@ class ParentExecutionUseCases:
             trigger_type=TriggerType.SCHEDULED,
             schedule_id=schedule_id,
             occurrence_id=occurrence_id,
+            schedule_type=schedule.schedule_type if schedule is not None else ScheduleType.FACILITY,
             gn_identifiers=schedule.gn_identifiers if schedule is not None else (),
             at=now,
         )
@@ -130,6 +137,7 @@ class ParentExecutionUseCases:
                 trigger_type=TriggerType.SCHEDULED,
                 schedule_id=occurrence.schedule_id,
                 occurrence_id=occurrence.id,
+                schedule_type=schedule.schedule_type if schedule is not None else ScheduleType.FACILITY,
                 gn_identifiers=schedule.gn_identifiers if schedule is not None else (),
                 at=now,
             )
@@ -170,6 +178,9 @@ class ParentExecutionUseCases:
         category from the backend database through the snapshot port.
         """
         parent = await self.repository.get(parent_execution_id)
+        if parent.schedule_type is ScheduleType.PLACE and self.place_discovery is not None:
+            for gn_identifier in parent.gn_identifiers:
+                await self.place_discovery.discover_places(gn_identifier)
         discovery_snapshot = await self.discovery_snapshot_repository.get_discovery_snapshot(
             gn_identifiers=parent.gn_identifiers or None,
         )

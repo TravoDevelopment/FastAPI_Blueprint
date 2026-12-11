@@ -21,6 +21,7 @@ from app.modules.scraping_jobs.infrastructure.facility_discovery_adapter import 
 from app.modules.scraping_jobs.infrastructure.facility_persistence_adapter import (
     SourceRegistryFacilityPersistenceAdapter,
 )
+from app.modules.scraping_jobs.infrastructure.gn_division_group_adapter import DiscoveryGnDivisionGroupAdapter
 from app.modules.scraping_jobs.infrastructure.logging_event_publisher import LoggingEventPublisher
 from app.modules.scraping_jobs.infrastructure.persistence.sqlalchemy_discovery_snapshot_repository import (
     SqlAlchemyDiscoverySnapshotRepository,
@@ -32,6 +33,7 @@ from app.modules.scraping_jobs.infrastructure.persistence.sqlalchemy_scraping_jo
     SqlAlchemyScrapingJobRepository,
     SqlAlchemyScrapingScheduleRepository,
 )
+from app.modules.scraping_jobs.infrastructure.place_discovery_adapter import DiscoveryPlaceDiscoveryAdapter
 from app.modules.source_registry.public import SourceRegistryUseCases
 
 
@@ -63,6 +65,8 @@ class ScrapingJobsContainer(containers.DeclarativeContainer):
     events = providers.Factory(LoggingEventPublisher, uow=uow)
     parent_execution_queue = providers.Factory(ArqParentExecutionQueue, uow=uow)
     facility_discovery = providers.Factory(DiscoveryFacilityDiscoveryAdapter, discovery=discovery_use_cases)
+    place_discovery = providers.Factory(DiscoveryPlaceDiscoveryAdapter, discovery=discovery_use_cases)
+    gn_group_provider = providers.Factory(DiscoveryGnDivisionGroupAdapter, discovery=discovery_use_cases)
     facility_persistence = providers.Factory(
         SourceRegistryFacilityPersistenceAdapter, source_registry=source_registry_use_cases
     )
@@ -80,6 +84,7 @@ class ScrapingJobsContainer(containers.DeclarativeContainer):
         ScrapingScheduleUseCases,
         repository=scraping_schedule_repository,
         occurrence_repository=schedule_occurrence_repository,
+        gn_group_provider=gn_group_provider,
     )
     parent_execution_use_cases = providers.Factory(
         ParentExecutionUseCases,
@@ -90,6 +95,7 @@ class ScrapingJobsContainer(containers.DeclarativeContainer):
         discovery_snapshot_repository=discovery_snapshot_repository,
         job_use_cases=use_cases,
         schedule_repository=scraping_schedule_repository,
+        place_discovery=place_discovery,
     )
     run_schedule_now_use_cases = providers.Factory(
         RunScrapingScheduleNow,

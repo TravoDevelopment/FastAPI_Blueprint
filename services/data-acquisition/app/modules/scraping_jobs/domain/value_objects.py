@@ -22,6 +22,11 @@ class ScheduleFrequency(StrEnum):
     WEEKLY = "weekly"
 
 
+class ScheduleType(StrEnum):
+    FACILITY = "facility"
+    PLACE = "place"
+
+
 class ScheduleOccurrenceStatus(StrEnum):
     PENDING = "pending"
     CLAIMED = "claimed"

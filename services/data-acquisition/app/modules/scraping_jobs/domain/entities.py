@@ -59,6 +59,7 @@ from app.modules.scraping_jobs.domain.value_objects import (
     ScheduleFrequency,
     ScheduleName,
     ScheduleOccurrenceStatus,
+    ScheduleType,
     ScrapingJobStatus,
     TriggerType,
 )
@@ -214,6 +215,7 @@ class ScrapingSchedule:
     frequency: ScheduleFrequency
     interval_days: int
     next_run_at: datetime
+    schedule_type: ScheduleType = ScheduleType.FACILITY
     gn_identifiers: tuple[str, ...] = ()
     is_enabled: bool = False
     is_deleted: bool = False
@@ -230,6 +232,7 @@ class ScrapingSchedule:
         next_run_at: datetime,
         at: datetime,
         frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY,
+        schedule_type: ScheduleType = ScheduleType.FACILITY,
         interval_days: int = 7,
         gn_identifiers: Iterable[str] = (),
     ) -> "ScrapingSchedule":
@@ -243,6 +246,7 @@ class ScrapingSchedule:
             frequency=frequency,
             interval_days=interval_days,
             next_run_at=next_run_at,
+            schedule_type=schedule_type,
             gn_identifiers=GnIdentifiers.require_from_iterable(gn_identifiers).values,
             created_at=at,
             updated_at=at,
@@ -366,6 +370,7 @@ class ParentExecution:
     status: ParentExecutionStatus
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
+    schedule_type: ScheduleType = ScheduleType.FACILITY
     gn_identifiers: tuple[str, ...] = ()
     discovery_completed: bool = False
     created_at: datetime | None = None
@@ -386,6 +391,7 @@ class ParentExecution:
         at: datetime,
         schedule_id: UUID | None = None,
         occurrence_id: UUID | None = None,
+        schedule_type: ScheduleType = ScheduleType.FACILITY,
         gn_identifiers: Iterable[str] = (),
     ) -> "ParentExecution":
         ensure_parent_can_start(trigger_type=trigger_type, schedule_id=schedule_id)
@@ -395,6 +401,7 @@ class ParentExecution:
             status=ParentExecutionStatus.DISCOVERING,
             schedule_id=schedule_id,
             occurrence_id=occurrence_id,
+            schedule_type=schedule_type,
             gn_identifiers=GnIdentifiers.require_from_iterable(gn_identifiers).values,
             created_at=at,
             started_at=at,

@@ -21,6 +21,7 @@ from app.modules.scraping_jobs.domain.value_objects import (
     RetryPolicy,
     ScheduleFrequency,
     ScheduleOccurrenceStatus,
+    ScheduleType,
     ScrapingJobStatus,
     TriggerType,
 )
@@ -35,8 +36,21 @@ class CreateScrapingScheduleRequest(CamelModel):
     name: ScheduleNameText
     next_run_at: AwareDatetime
     frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY
+    schedule_type: ScheduleType = ScheduleType.FACILITY
     interval_days: int = Field(default=7, ge=1, le=365)
     gn_identifiers: list[NonBlankString] = Field(min_length=1)
+
+
+class CreateBulkScrapingSchedulesRequest(CamelModel):
+    """Request body for creating staggered schedules across GN division groups."""
+
+    name_prefix: str = Field(default="", max_length=80)
+    next_run_at: AwareDatetime
+    frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY
+    schedule_type: ScheduleType = ScheduleType.PLACE
+    interval_days: int = Field(default=7, ge=1, le=365)
+    group_indices: list[int] = Field(default_factory=list)
+    enable_immediately: bool = False
 
 
 class StartParentExecutionRequest(CamelModel):
@@ -45,6 +59,7 @@ class StartParentExecutionRequest(CamelModel):
     trigger_type: TriggerType
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
+    schedule_type: ScheduleType = ScheduleType.FACILITY
     gn_identifiers: list[NonBlankString] = Field(min_length=1)
 
 
@@ -150,6 +165,7 @@ class ScrapingScheduleResponse(CamelModel):
     id: UUID
     name: str
     frequency: ScheduleFrequency
+    schedule_type: ScheduleType
     interval_days: int
     next_run_at: datetime
     gn_identifiers: list[str]
@@ -164,6 +180,7 @@ class ScrapingScheduleResponse(CamelModel):
             id=schedule.id,
             name=schedule.name.value,
             frequency=schedule.frequency,
+            schedule_type=schedule.schedule_type,
             interval_days=schedule.interval_days,
             next_run_at=schedule.next_run_at,
             gn_identifiers=list(schedule.gn_identifiers),
@@ -181,11 +198,19 @@ class AllScrapingSchedulesResponse(CamelModel):
     total_count: int
 
 
+class BulkScrapingSchedulesResponse(CamelModel):
+    """Schedules created across GN division groups."""
+
+    items: list[ScrapingScheduleResponse]
+    created_count: int
+
+
 class ParentExecutionResponse(CamelModel):
     """Parent execution status and aggregate child-job summary."""
 
     id: UUID
     trigger_type: TriggerType
+    schedule_type: ScheduleType
     status: ParentExecutionStatus
     schedule_id: UUID | None
     occurrence_id: UUID | None
@@ -204,6 +229,7 @@ class ParentExecutionResponse(CamelModel):
         return cls(
             id=parent.id,
             trigger_type=parent.trigger_type,
+            schedule_type=parent.schedule_type,
             status=parent.status,
             schedule_id=parent.schedule_id,
             occurrence_id=parent.occurrence_id,

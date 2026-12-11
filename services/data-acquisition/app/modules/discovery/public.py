@@ -1,5 +1,6 @@
 """Supported application contracts for other modules."""
 
+from app.modules.discovery.application.ports import GnDivisionGroupSummary
 from app.modules.discovery.application.use_cases import (
     AreaDiscoveryResult,
     DestinationDiscoveryResult,
@@ -34,6 +35,7 @@ __all__ = [
     "DiscoverFacilitiesCommand",
     "DiscoveryUseCases",
     "FacilityCandidate",
+    "GnDivisionGroupSummary",
     "InvalidCategoryCode",
     "InvalidCoordinates",
     "InvalidSearchRadius",
