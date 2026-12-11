@@ -32,7 +32,7 @@ DESTINATION = DestinationCandidate(
     name="Cedar Trail",
     coordinates=Coordinates(6.9, 79.9),
     category_codes=("HIKING_TREKKING",),
-    description="A trail through the woods",
+    description={"overview": "A trail through the woods"},
     source_urls=("https://example.org/trail",),
 )
 FACILITY = FacilityCandidate(

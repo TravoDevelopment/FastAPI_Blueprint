@@ -169,7 +169,7 @@ async def test_nested_savepoint_keeps_transaction_valid_after_duplicate_destinat
             gn_identifier=gn,
             coordinates=Coordinates(7.0, 80.0),
             category_ids=(),
-            description="",
+            description={},
             at=NOW,
             taken=False,
         )

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dataAcquisitionClient from "../../lib/dataAcquisitionClient";
 import {
   type Destination,
+  type DestinationDescription,
   type DestinationDiscoveryResponse,
   destinationDiscoveryResponseSchema,
   destinationSchema,
@@ -52,8 +53,10 @@ export interface RegisterDestinationInput {
   latitude: number;
   longitude: number;
   categoryIds: string[];
-  description: string;
+  description: DestinationDescription;
   sourceUrls?: string[];
+  youtubeUrls?: string[];
+  imageUrls?: string[];
 }
 
 export const useRegisterDestination = () => {
@@ -71,6 +74,8 @@ export const useRegisterDestination = () => {
           longitude: input.longitude,
           categoryIds: input.categoryIds,
           description: input.description,
+          youtubeUrls: input.youtubeUrls ?? [],
+          imageUrls: input.imageUrls ?? [],
         },
       );
       const saved = destinationSchema.parse(response.data);

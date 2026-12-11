@@ -5,6 +5,7 @@ Idempotent: safe to re-run. Uses the existing link-table pattern:
 """
 
 import asyncio
+import json
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -41,9 +42,9 @@ async def _upsert_destination(session: AsyncSession, *, name: str, gn: str, lat:
         text(
             f'INSERT INTO "{SCHEMA}".destinations '
             "(id, name, name_key, gn_identifier, latitude, longitude, description, status, created_at, updated_at, version) "
-            "VALUES (:id, :name, :k, :gn, :lat, :lon, :desc, 'approved', now(), now(), 1)"
+            "VALUES (:id, :name, :k, :gn, :lat, :lon, CAST(:desc AS jsonb), 'approved', now(), now(), 1)"
         ),
-        {"id": new_id, "name": name, "k": name.casefold(), "gn": gn, "lat": lat, "lon": lon, "desc": desc},
+        {"id": new_id, "name": name, "k": name.casefold(), "gn": gn, "lat": lat, "lon": lon, "desc": json.dumps({"overview": desc} if desc else {})},
     )
     return str(new_id)
 

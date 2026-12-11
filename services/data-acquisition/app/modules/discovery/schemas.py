@@ -5,6 +5,7 @@ from typing import Literal
 from platform_kit.http.pagination import CamelModel
 from pydantic import Field, FiniteFloat
 
+from app.modules.discovery.application.ports import GnDivisionGroupSummary
 from app.modules.discovery.application.use_cases import AreaDiscoveryResult, DestinationDiscoveryResult
 from app.modules.discovery.domain.value_objects import (
     Coordinates,
@@ -49,8 +50,10 @@ class DestinationCandidateResponse(CamelModel):
     name: str
     coordinates: CoordinatesResponse
     category_codes: list[str]
-    description: str
+    description: dict[str, str]
     source_urls: list[str]
+    youtube_urls: list[str] = Field(default_factory=list)
+    image_urls: list[str] = Field(default_factory=list)
     verification_status: Literal["unverified"] = "unverified"
 
     @classmethod
@@ -61,6 +64,8 @@ class DestinationCandidateResponse(CamelModel):
             category_codes=list(candidate.category_codes),
             description=candidate.description,
             source_urls=list(candidate.source_urls),
+            youtube_urls=list(candidate.youtube_urls),
+            image_urls=list(candidate.image_urls),
         )
 
 
@@ -151,3 +156,28 @@ class GNSuggestionResponse(CamelModel):
 
 class GNSuggestionListResponse(CamelModel):
     results: list[GNSuggestionResponse]
+
+
+class GnDivisionGroupResponse(CamelModel):
+    group_index: int
+    group_name: str
+    division_count: int
+    gn_identifiers: list[str]
+    sample_names: list[str]
+    districts: list[str]
+
+    @classmethod
+    def from_summary(cls, summary: GnDivisionGroupSummary) -> "GnDivisionGroupResponse":
+        return cls(
+            group_index=summary.group_index,
+            group_name=summary.group_name,
+            division_count=summary.division_count,
+            gn_identifiers=list(summary.gn_identifiers),
+            sample_names=list(summary.sample_names),
+            districts=list(summary.districts),
+        )
+
+
+class GnDivisionGroupListResponse(CamelModel):
+    groups: list[GnDivisionGroupResponse]
+    total_divisions: int

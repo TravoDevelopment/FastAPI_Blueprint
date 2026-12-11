@@ -66,7 +66,7 @@ def test_destination_and_facility_lifecycle_transitions() -> None:
         gn_identifier="GN-123",
         coordinates=Coordinates(6.85, 81.05),
         category_ids=(),
-        description="Hiking",
+        description={"overview": "Hiking"},
         at=NOW,
     )
     assert dest.status is RecordStatus.PENDING
@@ -77,7 +77,7 @@ def test_destination_and_facility_lifecycle_transitions() -> None:
     assert dest.status.value == RecordStatus.APPROVED
     assert any(isinstance(e, DestinationApproved) for e in dest.pull_events())
     with pytest.raises(InvalidRecordState):
-        dest.update(name=PlaceName("Ella Rock 2"), coordinates=Coordinates(6.85, 81.05), description="x", at=NOW)
+        dest.update(name=PlaceName("Ella Rock 2"), coordinates=Coordinates(6.85, 81.05), description={"overview": "x"}, at=NOW)
     dest.archive(at=NOW)
     assert dest.status.value == RecordStatus.ARCHIVED
 
@@ -87,7 +87,7 @@ def test_destination_and_facility_lifecycle_transitions() -> None:
             gn_identifier="   ",
             coordinates=Coordinates(6.85, 81.05),
             category_ids=(),
-            description="",
+            description={},
             at=NOW,
         )
 
@@ -153,7 +153,7 @@ async def test_use_cases_register_link_approve_and_enforce_category_types() -> N
             latitude=6.85,
             longitude=81.05,
             category_ids=(dest_cat,),
-            description="Hiking trail",
+            description={"overview": "Hiking trail"},
         )
     )
     facility = await use_cases.register_facility(
@@ -249,7 +249,7 @@ async def test_facility_category_snapshot_pairs_every_destination_with_facility_
         gn_identifier="GN-001",
         coordinates=Coordinates(7.957, 80.7603),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     kandy = Destination.create(
@@ -257,7 +257,7 @@ async def test_facility_category_snapshot_pairs_every_destination_with_facility_
         gn_identifier="GN-002",
         coordinates=Coordinates(7.2906, 80.6337),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     sigiriya.approve(at=NOW)
@@ -298,7 +298,7 @@ async def test_facility_category_snapshot_excludes_rejected_and_archived_destina
         gn_identifier="GN-101",
         coordinates=Coordinates(7.1, 80.1),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     approved = Destination.create(
@@ -306,7 +306,7 @@ async def test_facility_category_snapshot_excludes_rejected_and_archived_destina
         gn_identifier="GN-102",
         coordinates=Coordinates(7.2, 80.2),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     approved.approve(at=NOW)
@@ -315,7 +315,7 @@ async def test_facility_category_snapshot_excludes_rejected_and_archived_destina
         gn_identifier="GN-103",
         coordinates=Coordinates(7.3, 80.3),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     rejected.reject(at=NOW)
@@ -324,7 +324,7 @@ async def test_facility_category_snapshot_excludes_rejected_and_archived_destina
         gn_identifier="GN-104",
         coordinates=Coordinates(7.4, 80.4),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     archived.approve(at=NOW)
@@ -351,7 +351,7 @@ async def test_duplicate_link_flush_does_not_poison_session(db_session: AsyncSes
         gn_identifier="GN-DUP-LINK",
         coordinates=Coordinates(7.0, 80.0),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     facility = Facility.create(
@@ -530,7 +530,7 @@ async def test_repository_link_exists_reports_existing_link(db_session: AsyncSes
         gn_identifier="GN-LINK-EXISTS",
         coordinates=Coordinates(7.02, 80.02),
         category_ids=(),
-        description="",
+        description={},
         at=NOW,
     )
     facility = Facility.create(

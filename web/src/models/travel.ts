@@ -24,12 +24,26 @@ export const coordinatesSchema = z.object({
   longitude: z.number(),
 });
 
+export const destinationDescriptionSchema = z.preprocess((value) => {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? { overview: trimmed } : {};
+  }
+  return value ?? {};
+}, z.record(z.string(), z.string()));
+
+export type DestinationDescription = z.infer<
+  typeof destinationDescriptionSchema
+>;
+
 export const destinationCandidateSchema = z.object({
   name: z.string(),
   coordinates: coordinatesSchema,
   categoryCodes: z.array(z.string()),
-  description: z.string(),
+  description: destinationDescriptionSchema,
   sourceUrls: z.array(z.string()),
+  youtubeUrls: z.array(z.string()).default([]),
+  imageUrls: z.array(z.string()).default([]),
   verificationStatus: z.literal("unverified"),
 });
 export type DestinationCandidate = z.infer<typeof destinationCandidateSchema>;
@@ -56,7 +70,9 @@ export const destinationSchema = z.object({
   latitude: z.number(),
   longitude: z.number(),
   categoryIds: z.array(z.string()),
-  description: z.string(),
+  description: destinationDescriptionSchema,
+  youtubeUrls: z.array(z.string()).default([]),
+  imageUrls: z.array(z.string()).default([]),
   status: recordStatusSchema,
   createdAt: z.string().nullable(),
   updatedAt: z.string().nullable(),

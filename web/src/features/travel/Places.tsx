@@ -6,8 +6,10 @@ import {
   Compass,
   Database,
   ExternalLink,
+  Image as ImageIcon,
   MapPin,
   Search as SearchIcon,
+  Video,
 } from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
@@ -32,11 +34,177 @@ import { useDebounce } from "../../hooks/shared/useDebounce";
 import { problemMessage } from "../../lib/problem";
 import type {
   DestinationCandidate,
+  DestinationDescription,
   RecordStatus,
 } from "../../models/travel";
 import { formatDate } from "../../utils/helper";
 
 const PAGE_SIZE = 10;
+
+const DESCRIPTION_SECTIONS: readonly (readonly [string, string])[] = [
+  ["overview", "Overview"],
+  ["location_and_size", "Location & Size"],
+  ["history", "History"],
+  ["significance", "Significance"],
+  ["biodiversity_natural_features", "Biodiversity & Natural Features"],
+  ["highlights_and_experiences", "Highlights & Experiences"],
+  ["visitor_experience", "Visitor Experience"],
+  ["practical_information", "Practical Information"],
+  ["tips_and_essentials", "Tips & Essentials"],
+  ["fun_facts", "Fun Facts"],
+];
+
+function getDescriptionEntries(
+  description: DestinationDescription,
+): [string, string][] {
+  const knownKeys = new Set(DESCRIPTION_SECTIONS.map(([key]) => key));
+  const ordered: [string, string][] = [];
+  for (const [key, label] of DESCRIPTION_SECTIONS) {
+    const val = description[key]?.trim();
+    if (val) ordered.push([label, val]);
+  }
+  for (const [key, value] of Object.entries(description)) {
+    if (!knownKeys.has(key) && value.trim()) {
+      ordered.push([key.replace(/_/g, " "), value.trim()]);
+    }
+  }
+  return ordered;
+}
+
+function getDescriptionPreview(description: DestinationDescription): string {
+  if (description.overview?.trim()) return description.overview.trim();
+  const entries = getDescriptionEntries(description);
+  return entries[0]?.[1] ?? "";
+}
+
+function DestinationDescriptionDetails({
+  description,
+  compact = false,
+}: {
+  description: DestinationDescription;
+  compact?: boolean;
+}) {
+  const entries = getDescriptionEntries(description);
+  if (entries.length === 0) {
+    return <p className="text-sm text-gray-500">—</p>;
+  }
+  return (
+    <div
+      className={
+        compact
+          ? "grid grid-cols-1 gap-2 text-xs"
+          : "grid grid-cols-1 md:grid-cols-2 gap-3 text-xs"
+      }
+    >
+      {entries.map(([label, text]) => (
+        <div
+          key={label}
+          className="rounded-lg bg-white/80 border border-brand-100 px-3 py-2"
+        >
+          <p className="font-bold uppercase tracking-wider text-gray-500 mb-0.5">
+            {label}
+          </p>
+          <p className="text-sm text-gray-700 whitespace-pre-wrap">{text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function extractYouTubeId(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes("youtu.be")) {
+      return parsed.pathname.slice(1) || null;
+    }
+    return parsed.searchParams.get("v");
+  } catch {
+    return null;
+  }
+}
+
+function PlaceMediaSection({
+  imageUrls,
+  youtubeUrls,
+  placeName,
+}: {
+  imageUrls: string[];
+  youtubeUrls: string[];
+  placeName: string;
+}) {
+  if (imageUrls.length === 0 && youtubeUrls.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-3 mt-1">
+      {imageUrls.length > 0 && (
+        <div>
+          <p className="font-bold uppercase tracking-wider text-gray-500 text-xs mb-1.5 flex items-center gap-1.5">
+            <ImageIcon className="w-3.5 h-3.5" />
+            Images
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {imageUrls.map((url) => (
+              <a
+                key={url}
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="group block overflow-hidden rounded-lg border border-brand-100 bg-white aspect-video"
+              >
+                <img
+                  src={url}
+                  alt={placeName}
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.parentElement!.style.display = "none";
+                  }}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+      {youtubeUrls.length > 0 && (
+        <div>
+          <p className="font-bold uppercase tracking-wider text-gray-500 text-xs mb-1.5 flex items-center gap-1.5">
+            <Video className="w-3.5 h-3.5 text-red-600" />
+            YouTube Videos
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {youtubeUrls.map((url) => {
+              const videoId = extractYouTubeId(url);
+              const thumb = videoId
+                ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
+                : null;
+              return (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-2.5 rounded-lg border border-brand-100 bg-white p-2 hover:border-brand-300 transition-colors"
+                >
+                  {thumb && (
+                    <img
+                      src={thumb}
+                      alt={`${placeName} video`}
+                      loading="lazy"
+                      className="w-16 h-10 object-cover rounded shrink-0"
+                    />
+                  )}
+                  <span className="text-xs font-medium text-brand-600 hover:underline inline-flex items-center gap-1 truncate">
+                    Watch on YouTube
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function StatusBadge({ value }: { value: string }) {
   const styles: Record<string, string> = {
@@ -148,6 +316,8 @@ export function Places() {
         categoryIds: fallbackIds,
         description: candidate.description,
         sourceUrls: candidate.sourceUrls,
+        youtubeUrls: candidate.youtubeUrls,
+        imageUrls: candidate.imageUrls,
       });
       setSavedNames((prev) => ({ ...prev, [candidate.name]: true }));
       toast.success(`Saved "${candidate.name}" to database.`);
@@ -318,10 +488,11 @@ export function Places() {
                           {candidate.coordinates.longitude.toFixed(5)}
                         </span>
                       </div>
-                      {candidate.description && (
-                        <p className="text-sm text-gray-700">
-                          {candidate.description}
-                        </p>
+                      {getDescriptionEntries(candidate.description).length > 0 && (
+                        <DestinationDescriptionDetails
+                          description={candidate.description}
+                          compact
+                        />
                       )}
                       {candidate.categoryCodes.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-1">
@@ -334,6 +505,14 @@ export function Places() {
                             </span>
                           ))}
                         </div>
+                      )}
+                      {(candidate.imageUrls.length > 0 ||
+                        candidate.youtubeUrls.length > 0) && (
+                        <PlaceMediaSection
+                          imageUrls={candidate.imageUrls}
+                          youtubeUrls={candidate.youtubeUrls}
+                          placeName={candidate.name}
+                        />
                       )}
                       {candidate.sourceUrls.length > 0 && (
                         <div className="flex flex-wrap gap-3 mt-1">
@@ -473,11 +652,12 @@ export function Places() {
                                 <p className="text-sm font-bold text-brand-600">
                                   {dest.name}
                                 </p>
-                                {dest.description && !isExpanded && (
-                                  <p className="text-xs text-gray-500 line-clamp-1 max-w-xs">
-                                    {dest.description}
-                                  </p>
-                                )}
+                                {getDescriptionPreview(dest.description) &&
+                                  !isExpanded && (
+                                    <p className="text-xs text-gray-500 line-clamp-1 max-w-xs">
+                                      {getDescriptionPreview(dest.description)}
+                                    </p>
+                                  )}
                               </div>
                             </div>
                           </td>
@@ -539,13 +719,23 @@ export function Places() {
                             <td colSpan={6} className="px-6 py-4">
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                                 <div className="md:col-span-3">
-                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                  <p className="font-bold uppercase tracking-wider text-gray-500 mb-2">
                                     Description
                                   </p>
-                                  <p className="text-sm text-gray-700 whitespace-pre-wrap">
-                                    {dest.description || "—"}
-                                  </p>
+                                  <DestinationDescriptionDetails
+                                    description={dest.description}
+                                  />
                                 </div>
+                                {(dest.imageUrls.length > 0 ||
+                                  dest.youtubeUrls.length > 0) && (
+                                  <div className="md:col-span-3">
+                                    <PlaceMediaSection
+                                      imageUrls={dest.imageUrls}
+                                      youtubeUrls={dest.youtubeUrls}
+                                      placeName={dest.name}
+                                    />
+                                  </div>
+                                )}
                                 <div>
                                   <p className="font-bold uppercase tracking-wider text-gray-500 mb-1">
                                     Destination ID

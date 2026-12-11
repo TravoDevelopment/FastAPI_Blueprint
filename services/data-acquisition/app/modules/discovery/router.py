@@ -21,6 +21,8 @@ from app.modules.discovery.schemas import (
     DestinationDiscoveryResponse,
     FacilityDiscoveryRequest,
     FacilityDiscoveryResponse,
+    GnDivisionGroupListResponse,
+    GnDivisionGroupResponse,
     GNSuggestionListResponse,
     GNSuggestionResponse,
     NearbyFacilityResponse,
@@ -49,6 +51,23 @@ async def search_gn_divisions(
     """Suggest Sri Lanka GN divisions matching a name or code."""
     results = await use_cases.search_gn_divisions(q, limit=limit)
     return GNSuggestionListResponse(results=[GNSuggestionResponse.from_suggestion(item) for item in results])
+
+
+@router.get(
+    "/gn-division-groups",
+    response_model=GnDivisionGroupListResponse,
+    operation_id="listGnDivisionGroups",
+    summary="List GN Division Groups",
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_gn_division_groups(use_cases: DiscoveryUseCasesDep) -> GnDivisionGroupListResponse:
+    """List grouped Sri Lanka GN divisions stored in the database for bulk scheduling."""
+    groups, total_divisions = await use_cases.list_gn_division_groups()
+    return GnDivisionGroupListResponse(
+        groups=[GnDivisionGroupResponse.from_summary(group) for group in groups],
+        total_divisions=total_divisions,
+    )
 
 
 @router.post(

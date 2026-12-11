@@ -43,7 +43,7 @@ AREA_BODY = {
 REQUESTS = [("destinations", DESTINATION_BODY), ("facilities", FACILITY_BODY), ("area", AREA_BODY)]
 
 DESTINATION = DestinationCandidate(
-    "Cedar Trail", Coordinates(6.9, 79.9), ("TRAIL",), "A trail through the woods", ("https://example.org/trail",)
+    "Cedar Trail", Coordinates(6.9, 79.9), ("TRAIL",), {"overview": "A trail through the woods"}, ("https://example.org/trail",)
 )
 FACILITY = FacilityCandidate(
     "Trail Parking", Coordinates(6.901, 79.9), ("PARKING",), "Trailhead parking", ("https://example.org/parking",)
@@ -54,7 +54,7 @@ DESTINATION_JSON = {
     "name": "Cedar Trail",
     "coordinates": {"latitude": 6.9, "longitude": 79.9},
     "categoryCodes": ["TRAIL"],
-    "description": "A trail through the woods",
+    "description": {"overview": "A trail through the woods"},
     "sourceUrls": ["https://example.org/trail"],
     "verificationStatus": "unverified",
 }

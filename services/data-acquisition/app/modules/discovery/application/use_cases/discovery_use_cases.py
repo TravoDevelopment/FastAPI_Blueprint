@@ -5,6 +5,7 @@ A use case receives plain values (commands) and returns domain results, never HT
 Its dependencies are injected by container.py, so unit tests pass in-memory fakes or mocks.
 """
 
+import asyncio
 from dataclasses import dataclass, replace
 
 from app.modules.discovery.application.ports import (
@@ -12,6 +13,10 @@ from app.modules.discovery.application.ports import (
     FacilitySearchProvider,
     GeographicValidator,
     GNBoundaryProvider,
+    GnDivisionGroupSummary,
+    GnDivisionRepository,
+    PlaceMedia,
+    PlaceMediaProvider,
     RegistryGateway,
 )
 from app.modules.discovery.domain.exceptions import (
@@ -97,22 +102,43 @@ class DiscoveryUseCases:
         facility_provider: FacilitySearchProvider,
         geography: GeographicValidator,
         registry_gateway: RegistryGateway | None = None,
+        media_provider: PlaceMediaProvider | None = None,
+        gn_division_repository: GnDivisionRepository | None = None,
     ) -> None:
         self.boundary_provider = boundary_provider
         self.destination_provider = destination_provider
         self.facility_provider = facility_provider
         self.geography = geography
         self.registry_gateway = registry_gateway
+        self.media_provider = media_provider
+        self.gn_division_repository = gn_division_repository
 
     async def search_gn_divisions(self, query: str, *, limit: int = 15) -> list[GNSuggestion]:
+        if self.gn_division_repository is not None:
+            local = await self.gn_division_repository.search_divisions(query, limit=limit)
+            if local:
+                return local
         return await self.boundary_provider.search_divisions(query, limit=limit)
+
+    async def list_gn_division_groups(self) -> tuple[list[GnDivisionGroupSummary], int]:
+        if self.gn_division_repository is None:
+            return [], 0
+        groups = await self.gn_division_repository.list_groups()
+        total = await self.gn_division_repository.count_divisions()
+        return groups, total
 
     async def discover_destinations(self, command: DiscoverDestinationsCommand) -> DestinationDiscoveryResult:
         selection = GNSelection(command.gn_identifier)
         categories = ensure_valid_category_codes(
             command.category_codes, allowed=DESTINATION_CATEGORY_CODES, kind="destination"
         )
-        boundary = await self.boundary_provider.get_boundary(selection)
+        boundary = (
+            await self.gn_division_repository.get_boundary_by_identifier(selection.identifier)
+            if self.gn_division_repository is not None
+            else None
+        )
+        if boundary is None:
+            boundary = await self.boundary_provider.get_boundary(selection)
         found = await self.destination_provider.search(boundary=boundary, category_codes=categories)
 
         accepted: list[DestinationCandidate] = []
@@ -128,6 +154,26 @@ class DiscoveryUseCases:
                 continue
             seen.add(key)
             accepted.append(replace(candidate, source_urls=valid_source_urls(candidate.source_urls)))
+
+        if self.media_provider is not None and accepted:
+            area_hint = boundary.display_name or selection.identifier
+            media_results = await asyncio.gather(
+                *(self.media_provider.search_media(place_name=c.name, area_hint=area_hint) for c in accepted),
+                return_exceptions=True,
+            )
+            enriched: list[DestinationCandidate] = []
+            for candidate, media in zip(accepted, media_results, strict=True):
+                if isinstance(media, PlaceMedia):
+                    enriched.append(
+                        replace(
+                            candidate,
+                            youtube_urls=media.youtube_urls or candidate.youtube_urls,
+                            image_urls=media.image_urls or candidate.image_urls,
+                        )
+                    )
+                else:
+                    enriched.append(candidate)
+            accepted = enriched
 
         persisted = False
         if command.persist and self.registry_gateway is not None:

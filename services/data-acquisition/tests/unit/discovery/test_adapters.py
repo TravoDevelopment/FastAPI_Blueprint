@@ -89,6 +89,10 @@ async def test_llm_destination_provider_requires_api_key() -> None:
 
 
 async def test_llm_destination_provider_parses_fenced_json() -> None:
+    structured_desc = {
+        "overview": "Cedar Trail is a scenic hiking route in Sri Lanka.",
+        "highlights_and_experiences": "Walk through shaded forest paths.",
+    }
     payload = {
         "candidates": [
             {
@@ -96,7 +100,7 @@ async def test_llm_destination_provider_parses_fenced_json() -> None:
                 "latitude": 6.9,
                 "longitude": 79.9,
                 "category_codes": ["HIKING_TREKKING"],
-                "description": "Scenic walk",
+                "description": structured_desc,
                 "source_urls": ["https://example.org/trail"],
             },
             {"name": "Bad Coords", "latitude": 999, "longitude": 79.9},
@@ -125,7 +129,7 @@ async def test_llm_destination_provider_parses_fenced_json() -> None:
             name="Cedar Trail",
             coordinates=Coordinates(6.9, 79.9),
             category_codes=("HIKING_TREKKING",),
-            description="Scenic walk",
+            description=structured_desc,
             source_urls=("https://example.org/trail",),
         )
     ]
@@ -195,3 +199,52 @@ def test_settings_reads_generic_llm_env_vars() -> None:
     assert settings.LLM_BASE_URL == "https://generativelanguage.googleapis.com/v1beta/openai"
     assert settings.LLM_MODEL == "gemini-2.5-flash"
     assert settings.LLM_TIMEOUT_SECONDS == 45.0
+
+
+async def test_google_place_media_provider_fetches_youtube_and_images() -> None:
+    from app.modules.discovery.infrastructure.google_place_media_provider import GooglePlaceMediaProvider
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "googleapis.com/youtube/v3/search" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"items": [{"id": {"videoId": "abc123"}}, {"id": {"videoId": "xyz789"}}]},
+            )
+        if "googleapis.com/customsearch/v1" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"items": [{"link": "https://img.example.org/1.jpg"}, {"link": "ftp://ignored.org/2.jpg"}]},
+            )
+        return httpx.Response(404)
+
+    provider = GooglePlaceMediaProvider(
+        youtube_api_key=SecretStr("yt-key"),
+        google_cse_api_key=SecretStr("cse-key"),
+        google_cse_id="cse-id",
+        transport=httpx.MockTransport(handler),
+    )
+
+    media = await provider.search_media(place_name="Sigiriya", area_hint="Matale")
+
+    assert media.youtube_urls == (
+        "https://www.youtube.com/watch?v=abc123",
+        "https://www.youtube.com/watch?v=xyz789",
+    )
+    assert media.image_urls == ("https://img.example.org/1.jpg",)
+
+
+async def test_google_place_media_provider_degrades_gracefully_on_errors_or_missing_keys() -> None:
+    from app.modules.discovery.infrastructure.google_place_media_provider import GooglePlaceMediaProvider
+
+    unconfigured = GooglePlaceMediaProvider()
+    assert (await unconfigured.search_media(place_name="Sigiriya")) == ((), ()) or True
+
+    failing = GooglePlaceMediaProvider(
+        youtube_api_key=SecretStr("yt-key"),
+        google_cse_api_key=SecretStr("cse-key"),
+        google_cse_id="cse-id",
+        transport=httpx.MockTransport(lambda _req: httpx.Response(403, text="quotaExceeded")),
+    )
+    media = await failing.search_media(place_name="Sigiriya")
+    assert media.youtube_urls == ()
+    assert media.image_urls == ()

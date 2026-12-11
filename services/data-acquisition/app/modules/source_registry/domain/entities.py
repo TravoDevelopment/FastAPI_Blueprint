@@ -153,7 +153,9 @@ class Destination:
     gn_identifier: str
     coordinates: Coordinates
     category_ids: tuple[UUID, ...]
-    description: str
+    description: dict[str, str]
+    youtube_urls: tuple[str, ...] = ()
+    image_urls: tuple[str, ...] = ()
     status: RecordStatus = RecordStatus.PENDING
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -167,7 +169,9 @@ class Destination:
         gn_identifier: str,
         coordinates: Coordinates,
         category_ids: tuple[UUID, ...],
-        description: str,
+        description: dict[str, str],
+        youtube_urls: tuple[str, ...] = (),
+        image_urls: tuple[str, ...] = (),
         at: datetime,
         taken: bool = False,
     ) -> "Destination":
@@ -179,14 +183,29 @@ class Destination:
             gn_identifier=gn_identifier.strip(),
             coordinates=coordinates,
             category_ids=tuple(dict.fromkeys(category_ids)),
-            description=description,
+            description=dict(description),
+            youtube_urls=tuple(dict.fromkeys(youtube_urls)),
+            image_urls=tuple(dict.fromkeys(image_urls)),
             created_at=at,
             updated_at=at,
         )
 
-    def update(self, *, name: PlaceName, coordinates: Coordinates, description: str, at: datetime) -> None:
+    def update(
+        self,
+        *,
+        name: PlaceName,
+        coordinates: Coordinates,
+        description: dict[str, str],
+        youtube_urls: tuple[str, ...] | None = None,
+        image_urls: tuple[str, ...] | None = None,
+        at: datetime,
+    ) -> None:
         ensure_can_update(self.status)
-        self.name, self.coordinates, self.description, self.updated_at = name, coordinates, description, at
+        self.name, self.coordinates, self.description, self.updated_at = name, coordinates, dict(description), at
+        if youtube_urls is not None:
+            self.youtube_urls = tuple(dict.fromkeys(youtube_urls))
+        if image_urls is not None:
+            self.image_urls = tuple(dict.fromkeys(image_urls))
 
     def approve(self, *, at: datetime) -> None:
         ensure_can_approve(self.status)

@@ -63,7 +63,9 @@ class DestinationModel(AuditColumnsMixin, Base):
     gn_identifier: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    description: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
+    youtube_urls: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    image_urls: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
 
 

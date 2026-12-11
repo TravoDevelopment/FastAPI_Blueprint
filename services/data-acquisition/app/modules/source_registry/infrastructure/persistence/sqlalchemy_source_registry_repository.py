@@ -175,6 +175,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             latitude=destination.coordinates.latitude,
             longitude=destination.coordinates.longitude,
             description=destination.description,
+            youtube_urls=list(destination.youtube_urls),
+            image_urls=list(destination.image_urls),
             status=destination.status.value,
             version=1,
         )
@@ -208,6 +210,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         row.latitude = destination.coordinates.latitude
         row.longitude = destination.coordinates.longitude
         row.description = destination.description
+        row.youtube_urls = list(destination.youtube_urls)
+        row.image_urls = list(destination.image_urls)
         row.status = destination.status.value
         row.version += 1
         try:
@@ -411,6 +415,8 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             coordinates=Coordinates(row.latitude, row.longitude),
             category_ids=tuple(category_rows),
             description=row.description,
+            youtube_urls=tuple(row.youtube_urls or ()),
+            image_urls=tuple(row.image_urls or ()),
             status=RecordStatus(row.status),
             created_at=row.created_at,
             updated_at=row.updated_at,

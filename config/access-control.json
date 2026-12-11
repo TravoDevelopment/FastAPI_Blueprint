@@ -87,6 +87,7 @@
       "endpoints": {
         "data-acquisition": [
           "searchGnDivisions",
+          "listGnDivisionGroups",
           "discoverDestinations",
           "discoverFacilities",
           "discoverArea"

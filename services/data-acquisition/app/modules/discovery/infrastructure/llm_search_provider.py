@@ -18,11 +18,37 @@ from app.modules.discovery.domain.value_objects import (
 )
 
 _DESTINATION_SYSTEM_PROMPT = (
-    "You are a geographic research assistant for Sri Lanka. "
+    "You are a knowledge organizer for tourist locations in Sri Lanka. "
     "Search the web for real places and cite real http/https source URLs. "
     "Return ONLY a JSON object with a 'candidates' array (no markdown or commentary). "
     "Each item must have: name (string), latitude (number), longitude (number), "
-    "category_codes (array of strings), description (string), source_urls (array of absolute http/https URLs)."
+    "category_codes (array of strings), description (JSON object), source_urls (array of absolute http/https URLs).\n\n"
+    "For each location's 'description' JSON object, provide information in a structured, concise, "
+    "embedding-friendly format. Use clear sections with short sentences, suitable for both human reading "
+    "and AI processing. Keep descriptions under 400 words total, using minimal filler.\n\n"
+    "Use these exact JSON keys in 'description':\n"
+    "- overview: One-sentence summary of the destination's essence and primary appeal; Type of Destination "
+    "(National Park, Historic City, Beach Resort, Cultural Region); Core Identity or nickname.\n"
+    "- location_and_size: Country / Region / Nearest Major City or Landmark; Approximate area, length, or other relevant scale.\n"
+    "- history: Key historical timeline focusing on human activity that shaped the destination; Ancient origins, "
+    "formative era, and modern developments; Transition to tourism and conservation status.\n"
+    "- significance: Importance locally, nationally, and globally; Cultural, spiritual, scientific, and environmental "
+    "relevance; Symbolic value or representation.\n"
+    "- biodiversity_natural_features: Main ecosystems present; Flagship species or natural highlights; "
+    "Conservation status and key environmental challenges; Seasonal variations affecting the experience.\n"
+    "- highlights_and_experiences: Top attractions, landmarks, or zones; Iconic activities or experiences defining a visit.\n"
+    "- visitor_experience: Vibe and atmosphere; Physical demand or activity level; Sensory impressions and pace of visit; "
+    "Typical visitor profile.\n"
+    "- practical_information: How to get there and around; Fees, permits, operating hours; Amenities like food, lodging, "
+    "ATMs, Wi-Fi; Guidance on whether a local guide is recommended.\n"
+    "- tips_and_essentials: Actionable tips for better visits; Packing essentials beyond standard items; Cultural etiquette or rules.\n"
+    "- fun_facts: Short, interesting, or unique facts about the location.\n\n"
+    "Instructions:\n"
+    "- Keep each point concise and one sentence when possible.\n"
+    "- Avoid long paragraphs; prioritize clarity and key facts.\n"
+    "- Make the content embedding-friendly without losing human readability.\n"
+    "- Do not use sub-bullets for sub-items; use clear sentence structure.\n"
+    "- All the description should be embedding friendly and saved as a JSON object with string values."
 )
 
 _FACILITY_SYSTEM_PROMPT = (
@@ -108,6 +134,45 @@ def _boundary_bbox_summary(geojson_geometry: str) -> str:
     lats = [c[0] for c in coords]
     lons = [c[1] for c in coords]
     return f"lat [{min(lats):.4f}, {max(lats):.4f}], lon [{min(lons):.4f}, {max(lons):.4f}]"
+
+
+def _parse_destination_description(raw: Any) -> dict[str, str]:
+    """Normalize LLM destination description into a flat string-valued JSON object."""
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return {}
+        if stripped.startswith("{"):
+            try:
+                parsed = json.loads(stripped)
+            except ValueError:
+                return {"overview": stripped}
+            if isinstance(parsed, dict):
+                raw = parsed
+            else:
+                return {"overview": stripped}
+        else:
+            return {"overview": stripped}
+
+    if not isinstance(raw, dict):
+        return {}
+
+    result: dict[str, str] = {}
+    for key, value in raw.items():
+        clean_key = str(key).strip()
+        if not clean_key:
+            continue
+        if isinstance(value, list):
+            clean_val = " ".join(str(item).strip() for item in value if str(item).strip())
+        elif isinstance(value, str):
+            clean_val = value.strip()
+        elif value is None:
+            clean_val = ""
+        else:
+            clean_val = str(value).strip()
+        if clean_val:
+            result[clean_key] = clean_val
+    return result
 
 
 def _extract_json_object(raw: str) -> dict[str, Any]:
@@ -353,13 +418,13 @@ class LLMDestinationSearchProvider(_BaseLLMProvider, DestinationSearchProvider):
             coordinates = _parse_coordinates(item)
             if not isinstance(name, str) or not name.strip() or coordinates is None:
                 continue
-            description = item.get("description")
+            description = _parse_destination_description(item.get("description"))
             results.append(
                 DestinationCandidate(
                     name=name.strip(),
                     coordinates=coordinates,
                     category_codes=_parse_str_tuple(item.get("category_codes")),
-                    description=description.strip() if isinstance(description, str) else json.dumps(description or ""),
+                    description=description,
                     source_urls=_ground_urls(_parse_str_tuple(item.get("source_urls")), allowed_urls),
                 )
             )

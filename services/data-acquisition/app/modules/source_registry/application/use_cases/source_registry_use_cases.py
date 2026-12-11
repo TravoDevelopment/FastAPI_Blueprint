@@ -99,7 +99,9 @@ class RegisterDestinationCommand:
     latitude: float
     longitude: float
     category_ids: tuple[UUID, ...]
-    description: str = ""
+    description: dict[str, str] = field(default_factory=dict)
+    youtube_urls: tuple[str, ...] = ()
+    image_urls: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,6 +242,8 @@ class SourceRegistryUseCases:
             coordinates=coordinates,
             category_ids=command.category_ids,
             description=command.description,
+            youtube_urls=command.youtube_urls,
+            image_urls=command.image_urls,
             at=self.clock(),
             taken=existing is not None,
         )

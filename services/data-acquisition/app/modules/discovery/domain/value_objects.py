@@ -87,8 +87,10 @@ class DestinationCandidate:
     name: str
     coordinates: Coordinates
     category_codes: tuple[str, ...]
-    description: str
+    description: dict[str, str]
     source_urls: tuple[str, ...]
+    youtube_urls: tuple[str, ...] = ()
+    image_urls: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

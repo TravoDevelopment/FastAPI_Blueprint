@@ -274,6 +274,8 @@ async def register_destination(
             longitude=body.longitude,
             category_ids=tuple(body.category_ids),
             description=body.description,
+            youtube_urls=tuple(body.youtube_urls),
+            image_urls=tuple(body.image_urls),
         )
     )
     response.headers["Location"] = f"{request.url.path.rstrip('/')}/{destination.id}"
