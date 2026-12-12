@@ -3,30 +3,49 @@
 Place discovery depends on LLM/web-search keys and upstream rate limits, so someone without a
 working `LLM_API_KEY` (or who keeps hitting 429s) can run this instead and get a usable dataset.
 
+This file is standalone: it only needs `sqlalchemy` and `asyncpg` plus a reachable, already
+migrated `data_acquisition` schema (the 27 categories are seed data from the Alembic migration).
+
 Idempotent: rows are upserted by their natural keys, so re-running refreshes the demo data
 without creating duplicates.
 
-Usage (from `services/data-acquisition/`):
+Usage:
 
-    uv run task seed
+    pip install sqlalchemy asyncpg
+    export DB_PASSWORD=...                      # plus DB_HOST/DB_PORT/DB_NAME/DB_USERNAME if not defaults
+    python seed_demo_places.py
 
-Requires the schema to be migrated (`uv run task upgrade`), because categories are seed data
-that lives in the Alembic migration.
+or pass `DATABASE_URL` directly (postgresql+asyncpg://user:password@host:port/dbname), and
+`DB_SCHEMA` to target a schema other than `data_acquisition`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 from dataclasses import dataclass, field
 from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app.core.config import config
 
-SCHEMA = config.DB_SCHEMA
+def _database_url() -> str:
+    explicit = os.getenv("DATABASE_URL")
+    if explicit:
+        return explicit
+    password = os.getenv("DB_PASSWORD")
+    if not password:
+        raise SystemExit("Set DB_PASSWORD or DATABASE_URL before running the seeder.")
+    host = os.getenv("DB_HOST", "127.0.0.1")
+    port = os.getenv("DB_PORT", "5432")
+    name = os.getenv("DB_NAME", "app")
+    username = os.getenv("DB_USERNAME", "app")
+    return f"postgresql+asyncpg://{username}:{password}@{host}:{port}/{name}"
+
+
+SCHEMA = os.getenv("DB_SCHEMA", "data_acquisition")
 
 
 @dataclass(frozen=True)
@@ -630,7 +649,7 @@ async def _seed(session: AsyncSession) -> tuple[int, int, int]:
 
 async def main() -> None:
     engine = create_async_engine(
-        config.database_url,
+        _database_url(),
         connect_args={"server_settings": {"search_path": SCHEMA, "timezone": "UTC"}},
     )
     try:
