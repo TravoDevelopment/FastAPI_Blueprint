@@ -25,9 +25,9 @@ from app.modules.discovery.domain.value_objects import (
     FacilityCandidate,
     NearbyFacility,
 )
-from app.modules.discovery.infrastructure.groq_search_provider import (
-    GroqDestinationSearchProvider,
-    GroqFacilitySearchProvider,
+from app.modules.discovery.infrastructure.llm_search_provider import (
+    LLMDestinationSearchProvider,
+    LLMFacilitySearchProvider,
 )
 from app.modules.discovery.infrastructure.survey_gn_boundary_provider import SurveyGNBoundaryProvider
 
@@ -43,7 +43,11 @@ AREA_BODY = {
 REQUESTS = [("destinations", DESTINATION_BODY), ("facilities", FACILITY_BODY), ("area", AREA_BODY)]
 
 DESTINATION = DestinationCandidate(
-    "Cedar Trail", Coordinates(6.9, 79.9), ("TRAIL",), {"overview": "A trail through the woods"}, ("https://example.org/trail",)
+    "Cedar Trail",
+    Coordinates(6.9, 79.9),
+    ("TRAIL",),
+    {"overview": "A trail through the woods"},
+    ("https://example.org/trail",),
 )
 FACILITY = FacilityCandidate(
     "Trail Parking", Coordinates(6.901, 79.9), ("PARKING",), "Trailhead parking", ("https://example.org/parking",)
@@ -56,6 +60,8 @@ DESTINATION_JSON = {
     "categoryCodes": ["TRAIL"],
     "description": {"overview": "A trail through the woods"},
     "sourceUrls": ["https://example.org/trail"],
+    "youtubeUrls": [],
+    "imageUrls": [],
     "verificationStatus": "unverified",
 }
 
@@ -184,8 +190,8 @@ async def test_admin_gets_503_when_providers_are_unconfigured(
     http = await discovery_client(role="admin")
     with (
         container.discovery.boundary_provider.override(SurveyGNBoundaryProvider(boundary_url=None)),
-        container.discovery.destination_provider.override(GroqDestinationSearchProvider(api_key=None)),
-        container.discovery.facility_provider.override(GroqFacilitySearchProvider(api_key=None)),
+        container.discovery.destination_provider.override(LLMDestinationSearchProvider(api_key=None)),
+        container.discovery.facility_provider.override(LLMFacilitySearchProvider(api_key=None)),
     ):
         response = await http.post(f"{BASE}/{path}", json=body)
 

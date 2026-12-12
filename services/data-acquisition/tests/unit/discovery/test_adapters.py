@@ -161,9 +161,10 @@ async def test_llm_facility_provider_uses_tavily_when_configured_and_maps_errors
     )
 
     result = await provider.search(
+        place_name=None,
         center=Coordinates(6.9, 79.9),
         radius=SearchRadius(500),
-        category_codes=("PARKING_FACILITIES",),
+        categories=("PARKING_FACILITIES",),
     )
 
     assert result == [
@@ -182,7 +183,12 @@ async def test_llm_facility_provider_uses_tavily_when_configured_and_maps_errors
         search_transport=httpx.MockTransport(lambda _req: httpx.Response(503, text="unavailable")),
     )
     with pytest.raises(DiscoveryProviderUnavailable):
-        await failing_search.search(center=Coordinates(6.9, 79.9), radius=SearchRadius(500), category_codes=())
+        await failing_search.search(
+            place_name=None,
+            center=Coordinates(6.9, 79.9),
+            radius=SearchRadius(500),
+            categories=(),
+        )
 
 
 def test_settings_reads_generic_llm_env_vars() -> None:
@@ -237,7 +243,9 @@ async def test_google_place_media_provider_degrades_gracefully_on_errors_or_miss
     from app.modules.discovery.infrastructure.google_place_media_provider import GooglePlaceMediaProvider
 
     unconfigured = GooglePlaceMediaProvider()
-    assert (await unconfigured.search_media(place_name="Sigiriya")) == ((), ()) or True
+    empty_media = await unconfigured.search_media(place_name="Sigiriya")
+    assert empty_media.youtube_urls == ()
+    assert empty_media.image_urls == ()
 
     failing = GooglePlaceMediaProvider(
         youtube_api_key=SecretStr("yt-key"),

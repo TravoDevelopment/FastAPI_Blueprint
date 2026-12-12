@@ -26,6 +26,7 @@ def _schedule(*, name: str, is_enabled: bool, is_deleted: bool = False) -> Scrap
         name=ScheduleName(name),
         next_run_at=DUE_AT,
         at=NOW,
+        gn_identifiers=("GN-1",),
     )
     if is_enabled:
         schedule.enable(at=NOW)

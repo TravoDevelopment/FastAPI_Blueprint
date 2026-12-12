@@ -1,12 +1,14 @@
 """Integration tests for the /v1/source-registry endpoints against PostgreSQL."""
 
+import runpy
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from uuid import uuid4
 
 from httpx import AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.main import db
 from app.modules.source_registry.infrastructure.persistence.models import (
     CategoryModel,
     destination_categories,
@@ -14,6 +16,11 @@ from app.modules.source_registry.infrastructure.persistence.models import (
 
 BASE = "/v1/source-registry"
 ClientFactory = Callable[..., Awaitable[AsyncClient]]
+
+# The categories are seed data in the Alembic migration, but tests build the schema from the
+# ORM metadata, so seed the same rows here to keep production and test data aligned.
+_MIGRATION = Path(__file__).resolve().parents[2] / "migrations/versions/b4d8e1a2f9c0_add_place_registry_tables.py"
+_SEED_CATEGORIES: tuple[tuple[str, str, str], ...] = runpy.run_path(str(_MIGRATION))["_SEED_CATEGORIES"]
 
 
 async def test_place_registry_requires_admin(client: ClientFactory) -> None:
@@ -32,14 +39,20 @@ async def test_place_registry_requires_admin(client: ClientFactory) -> None:
     assert response.json()["code"] == "access_denied"
 
 
-async def test_register_ella_rock_link_facility_and_approve(
-    client: ClientFactory,
-    db_session: AsyncSession,
-) -> None:
-    dest_cats = list(
-        await db_session.scalars(select(CategoryModel.id).where(CategoryModel.type == "destination").limit(2))
-    )
-    fac_cat = await db_session.scalar(select(CategoryModel.id).where(CategoryModel.type == "facility").limit(1))
+async def test_register_ella_rock_link_facility_and_approve(client: ClientFactory) -> None:
+    async with db._session_factory() as session:
+        session.add_all(
+            CategoryModel(code=code, name=name, type=category_type, is_active=True)
+            for code, name, category_type in _SEED_CATEGORIES
+        )
+        await session.commit()
+
+    async with db._session_factory() as session:
+        dest_cats = list(
+            await session.scalars(select(CategoryModel.id).where(CategoryModel.type == "destination").limit(2))
+        )
+        fac_cat = await session.scalar(select(CategoryModel.id).where(CategoryModel.type == "facility").limit(1))
+
     assert len(dest_cats) == 2
     assert fac_cat is not None
 
@@ -60,11 +73,12 @@ async def test_register_ella_rock_link_facility_and_approve(
     assert dest_resp.json()["status"] == "pending"
     assert dest_resp.headers["Location"] == f"{BASE}/destinations/{dest_id}"
 
-    linked_cats = list(
-        await db_session.scalars(
-            select(destination_categories.c.category_id).where(destination_categories.c.destination_id == dest_id)
+    async with db._session_factory() as session:
+        linked_cats = list(
+            await session.scalars(
+                select(destination_categories.c.category_id).where(destination_categories.c.destination_id == dest_id)
+            )
         )
-    )
     assert set(linked_cats) == set(dest_cats)
 
     fac_resp = await http.post(
