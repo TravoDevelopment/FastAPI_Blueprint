@@ -413,4 +413,72 @@ describe("Schedules", () => {
       );
     });
   });
+
+  it("sorts schedules by running date and name (A-Z / Z-A) and resets pagination", () => {
+    const unsortedSchedules: ScrapingSchedule[] = [
+      { ...schedule, id: "s-1", name: "Place Discovery - Group 046", nextRunAt: "2026-12-15T18:32:00Z" },
+      { ...schedule, id: "s-2", name: "Place Discovery - Group 129", nextRunAt: "2026-12-19T21:25:00Z" },
+      { ...schedule, id: "s-3", name: "Place Discovery - Group 004", nextRunAt: "2026-12-13T16:29:00Z" },
+      { ...schedule, id: "s-4", name: "Place Discovery - Group 022", nextRunAt: "2026-12-14T13:56:00Z" },
+      { ...schedule, id: "s-5", name: "Alpha Schedule", nextRunAt: "2026-12-20T08:00:00Z" },
+      { ...schedule, id: "s-6", name: "Zulu Schedule", nextRunAt: "2026-12-12T08:00:00Z" },
+    ];
+    mocks.useScrapingSchedules.mockReturnValue(schedulesQuery(unsortedSchedules));
+
+    const { container } = render(<Schedules />);
+    const schedulesTable = container.querySelector("table")!;
+    const scheduleNamesInTable = () =>
+      Array.from(schedulesTable.querySelectorAll("tbody tr td:first-child p.font-bold")).map(
+        (el) => el.textContent,
+      );
+
+    expect(scheduleNamesInTable()).toEqual([
+      "Zulu Schedule",
+      "Place Discovery - Group 004",
+      "Place Discovery - Group 022",
+      "Place Discovery - Group 046",
+      "Place Discovery - Group 129",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(scheduleNamesInTable()).toEqual(["Alpha Schedule"]);
+
+    fireEvent.change(screen.getByLabelText("Sort schedules"), {
+      target: { value: "name:asc" },
+    });
+    expect(scheduleNamesInTable()).toEqual([
+      "Alpha Schedule",
+      "Place Discovery - Group 004",
+      "Place Discovery - Group 022",
+      "Place Discovery - Group 046",
+      "Place Discovery - Group 129",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "SCHEDULE" }));
+    expect(scheduleNamesInTable()).toEqual([
+      "Zulu Schedule",
+      "Place Discovery - Group 129",
+      "Place Discovery - Group 046",
+      "Place Discovery - Group 022",
+      "Place Discovery - Group 004",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "NEXT RUN" }));
+    expect(scheduleNamesInTable()).toEqual([
+      "Zulu Schedule",
+      "Place Discovery - Group 004",
+      "Place Discovery - Group 022",
+      "Place Discovery - Group 046",
+      "Place Discovery - Group 129",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "NEXT RUN" }));
+    expect(scheduleNamesInTable()).toEqual([
+      "Alpha Schedule",
+      "Place Discovery - Group 129",
+      "Place Discovery - Group 046",
+      "Place Discovery - Group 022",
+      "Place Discovery - Group 004",
+    ]);
+  });
 });

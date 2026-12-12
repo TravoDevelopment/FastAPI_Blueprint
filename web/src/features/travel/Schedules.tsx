@@ -1,4 +1,7 @@
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CalendarClock,
   ChevronRight,
   History,
@@ -47,6 +50,60 @@ import { formatDate } from "../../utils/helper";
 
 const RECENT_RUN_LIMIT = 5;
 const PAGE_SIZE = 5;
+
+type ScheduleSortField = "nextRunAt" | "name";
+type SortDirection = "asc" | "desc";
+type ScheduleSortOption = `${ScheduleSortField}:${SortDirection}`;
+
+function compareScheduleNames(a: string, b: string) {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function compareScheduleDates(a: string, b: string) {
+  const timeA = Date.parse(a);
+  const timeB = Date.parse(b);
+  if (Number.isNaN(timeA) || Number.isNaN(timeB)) {
+    return a.localeCompare(b);
+  }
+  return timeA - timeB;
+}
+
+function sortSchedules(
+  items: ScrapingSchedule[],
+  field: ScheduleSortField,
+  direction: SortDirection,
+) {
+  const factor = direction === "asc" ? 1 : -1;
+  return [...items].sort((a, b) => {
+    if (field === "name") {
+      const nameCmp = compareScheduleNames(a.name, b.name);
+      if (nameCmp !== 0) return nameCmp * factor;
+      const dateCmp = compareScheduleDates(a.nextRunAt, b.nextRunAt);
+      return dateCmp !== 0 ? dateCmp : a.id.localeCompare(b.id);
+    }
+    const dateCmp = compareScheduleDates(a.nextRunAt, b.nextRunAt);
+    if (dateCmp !== 0) return dateCmp * factor;
+    const nameCmp = compareScheduleNames(a.name, b.name);
+    return nameCmp !== 0 ? nameCmp : a.id.localeCompare(b.id);
+  });
+}
+
+function SortIcon({
+  active,
+  direction,
+}: {
+  active: boolean;
+  direction: SortDirection;
+}) {
+  if (!active) {
+    return <ArrowUpDown className="w-3.5 h-3.5 text-gray-400" />;
+  }
+  return direction === "asc" ? (
+    <ArrowUp className="w-3.5 h-3.5 text-brand-600" />
+  ) : (
+    <ArrowDown className="w-3.5 h-3.5 text-brand-600" />
+  );
+}
 
 const scheduleStatusStyles = {
   enabled: "bg-green-100 text-green-700",
@@ -289,6 +346,8 @@ export function Schedules() {
   );
   const [jobsPage, setJobsPage] = useState(1);
   const [page, setPage] = useState(1);
+  const [sortField, setSortField] = useState<ScheduleSortField>("nextRunAt");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [togglingScheduleId, setTogglingScheduleId] = useState<string | null>(
     null,
   );
@@ -324,19 +383,44 @@ export function Schedules() {
       .map((execution) => execution.scheduleId)
       .filter((id): id is string => Boolean(id)),
   );
-  const displayableSchedules = schedules.filter(
-    (schedule) =>
-      !schedule.isDeleted && !runningExecutionScheduleIds.has(schedule.id),
+  const displayableSchedules = sortSchedules(
+    schedules.filter(
+      (schedule) =>
+        !schedule.isDeleted && !runningExecutionScheduleIds.has(schedule.id),
+    ),
+    sortField,
+    sortDirection,
   );
   const totalCount = displayableSchedules.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
   const paginatedSchedules = displayableSchedules.slice(
-    (page - 1) * PAGE_SIZE,
-    page * PAGE_SIZE,
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
   );
 
   const handlePageChange = (nextPage: number) => {
     setPage(Math.max(1, Math.min(nextPage, totalPages)));
+  };
+
+  const handleSortColumn = (field: ScheduleSortField) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDirection("asc");
+    }
+    setPage(1);
+  };
+
+  const handleSortOptionChange = (value: ScheduleSortOption) => {
+    const [nextField, nextDirection] = value.split(":") as [
+      ScheduleSortField,
+      SortDirection,
+    ];
+    setSortField(nextField);
+    setSortDirection(nextDirection);
+    setPage(1);
   };
 
   const enabledCount = schedules.filter(
@@ -533,37 +617,61 @@ export function Schedules() {
       )}
 
       <section className="bg-white rounded-xl shadow border border-brand-200/50 p-6 flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <CalendarClock className="w-5 h-5 text-brand-500" />
             <h2 className="text-lg font-bold text-brand-600">Schedules</h2>
           </div>
-          {isAdmin && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowBulkForm((prev) => !prev);
-                  setShowCreateForm(false);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-300 bg-brand-50 text-brand-700 text-xs font-bold hover:bg-brand-100 transition-colors cursor-pointer"
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5">
+              <label
+                htmlFor="schedules-sort"
+                className="text-xs font-bold text-gray-600"
               >
-                <Plus className="w-3.5 h-3.5" />
-                {showBulkForm ? "Cancel" : "Create group schedules"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCreateForm((prev) => !prev);
-                  setShowBulkForm(false);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 transition-colors cursor-pointer"
+                Sort
+              </label>
+              <select
+                id="schedules-sort"
+                aria-label="Sort schedules"
+                value={`${sortField}:${sortDirection}`}
+                onChange={(e) =>
+                  handleSortOptionChange(e.target.value as ScheduleSortOption)
+                }
+                className="px-2.5 py-1.5 rounded-lg border border-brand-200 bg-white text-xs font-semibold text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-400 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
-                {showCreateForm ? "Cancel" : "Create schedule"}
-              </button>
+                <option value="nextRunAt:asc">Running date (earliest)</option>
+                <option value="nextRunAt:desc">Running date (latest)</option>
+                <option value="name:asc">Name (A-Z)</option>
+                <option value="name:desc">Name (Z-A)</option>
+              </select>
             </div>
-          )}
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBulkForm((prev) => !prev);
+                    setShowCreateForm(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-300 bg-brand-50 text-brand-700 text-xs font-bold hover:bg-brand-100 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {showBulkForm ? "Cancel" : "Create group schedules"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCreateForm((prev) => !prev);
+                    setShowBulkForm(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {showCreateForm ? "Cancel" : "Create schedule"}
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {isAdmin && showBulkForm && (
@@ -786,14 +894,52 @@ export function Schedules() {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-brand-100/50 bg-brand-50/40">
-                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
-                    SCHEDULE
+                  <th
+                    aria-sort={
+                      sortField === "name"
+                        ? sortDirection === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                    className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSortColumn("name")}
+                      className="inline-flex items-center gap-1 hover:text-brand-600 transition-colors cursor-pointer"
+                    >
+                      <span>SCHEDULE</span>
+                      <SortIcon
+                        active={sortField === "name"}
+                        direction={sortDirection}
+                      />
+                    </button>
                   </th>
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                     FREQUENCY
                   </th>
-                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
-                    NEXT RUN
+                  <th
+                    aria-sort={
+                      sortField === "nextRunAt"
+                        ? sortDirection === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                    className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSortColumn("nextRunAt")}
+                      className="inline-flex items-center gap-1 hover:text-brand-600 transition-colors cursor-pointer"
+                    >
+                      <span>NEXT RUN</span>
+                      <SortIcon
+                        active={sortField === "nextRunAt"}
+                        direction={sortDirection}
+                      />
+                    </button>
                   </th>
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                     STATUS
@@ -958,7 +1104,7 @@ export function Schedules() {
         </div>
         {totalCount > 0 && (
           <Pagination
-            currentPage={page}
+            currentPage={currentPage}
             totalCount={totalCount}
             pageSize={PAGE_SIZE}
             onPageChange={handlePageChange}
