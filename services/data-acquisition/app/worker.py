@@ -34,6 +34,9 @@ setup_logging(
 
 MAX_TRIES = 3
 EXECUTION_BATCH_SIZE = 10
+JOB_TIMEOUT_SECONDS = 70 * 60
+# Kept below the ARQ job timeout so the failure is recorded before ARQ cancels the task.
+EXECUTION_DEADLINE_SECONDS = JOB_TIMEOUT_SECONDS - 120
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -81,44 +84,82 @@ async def dispatch_due_retries(ctx: dict[str, Any]) -> int:
     return len(job_ids)
 
 
+async def _run_parent(container: Container, parent_uuid: UUID) -> None:
+    while True:
+        async with container.db().session_scope():
+            parent = await container.scraping_jobs.parent_execution_use_cases().execute_scheduled(
+                parent_uuid,
+                batch_size=EXECUTION_BATCH_SIZE,
+            )
+        if is_parent_execution_terminal(parent.status):
+            break
+        async with container.db().session_scope():
+            jobs = await container.scraping_jobs.use_cases().list_by_parent(parent_uuid)
+        has_queued = any(job.status is ScrapingJobStatus.QUEUED for job in jobs)
+        has_retryable = any(job.status is ScrapingJobStatus.RETRYABLE_FAILURE for job in jobs)
+        if not has_queued or has_retryable:
+            break
+
+
+async def _record_execution_failure(
+    container: Container,
+    parent_uuid: UUID,
+    parent_id: str,
+    job_try: int,
+    error_code: str,
+) -> None:
+    logger.error(
+        "parent_execution_failed",
+        parent_execution_id=parent_id,
+        job_try=job_try,
+        error_code=error_code,
+    )
+    try:
+        async with container.db().session_scope():
+            await container.scraping_jobs.parent_execution_use_cases().fail_execution(
+                parent_uuid,
+                error_code=error_code,
+            )
+    except Exception:
+        logger.exception(
+            "parent_execution_failure_recording_failed",
+            parent_execution_id=parent_id,
+        )
+
+
 async def execute_parent(ctx: dict[str, Any], parent_id: str) -> None:
-    """Runs discovery once, executes the sequential child loop, and closes the occurrence."""
+    """Runs discovery once, executes the sequential child loop, and closes the occurrence.
+
+    Failures are recorded on the parent execution before the job ends: ARQ only retries
+    cancelled jobs, so an exception (or a timeout) ends the job immediately and would
+    otherwise leave the execution and its occurrence stuck in progress.
+    """
     container: Container = ctx["container"]
     parent_uuid = UUID(parent_id)
+    job_try = int(ctx.get("job_try", 1))
     try:
-        while True:
-            async with container.db().session_scope():
-                parent = await container.scraping_jobs.parent_execution_use_cases().execute_scheduled(
-                    parent_uuid,
-                    batch_size=EXECUTION_BATCH_SIZE,
-                )
-            if is_parent_execution_terminal(parent.status):
-                break
-            async with container.db().session_scope():
-                jobs = await container.scraping_jobs.use_cases().list_by_parent(parent_uuid)
-            has_queued = any(job.status is ScrapingJobStatus.QUEUED for job in jobs)
-            has_retryable = any(job.status is ScrapingJobStatus.RETRYABLE_FAILURE for job in jobs)
-            if not has_queued or has_retryable:
-                break
-    except (Exception, asyncio.CancelledError):
-        job_try = int(ctx.get("job_try", 1))
-        if job_try >= MAX_TRIES:
-            logger.error(
-                "parent_execution_failed",
-                parent_execution_id=parent_id,
-                job_try=job_try,
-            )
-            try:
-                async with container.db().session_scope():
-                    await container.scraping_jobs.parent_execution_use_cases().fail_execution(
-                        parent_uuid,
-                        error_code="worker_execution_failed",
-                    )
-            except Exception:
-                logger.exception(
-                    "parent_execution_failure_recording_failed",
-                    parent_execution_id=parent_id,
-                )
+        async with asyncio.timeout(EXECUTION_DEADLINE_SECONDS):
+            await _run_parent(container, parent_uuid)
+    except TimeoutError:
+        await _record_execution_failure(
+            container,
+            parent_uuid,
+            parent_id,
+            job_try,
+            "worker_execution_timeout",
+        )
+        raise
+    except (Exception, asyncio.CancelledError) as exc:
+        if isinstance(exc, asyncio.CancelledError) and job_try < MAX_TRIES:
+            # Worker shutdown/abort: ARQ will run the job again, so leave it in progress.
+            raise
+        await _record_execution_failure(
+            container,
+            parent_uuid,
+            parent_id,
+            job_try,
+            "worker_execution_failed",
+        )
         raise
 
 
@@ -133,6 +174,6 @@ class WorkerSettings:
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(config.REDIS_URL or "redis://localhost:6379/0")
     max_tries = MAX_TRIES
-    job_timeout = 1800
+    job_timeout = JOB_TIMEOUT_SECONDS
     keep_result = 3600
     health_check_interval = 30

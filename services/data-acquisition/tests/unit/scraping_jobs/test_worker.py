@@ -1,5 +1,6 @@
 """Worker-level tests for retry dispatch and terminal parent failure handling."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -77,17 +78,54 @@ async def test_execute_parent_records_terminal_failure_on_last_attempt() -> None
     )
 
 
-async def test_execute_parent_retries_without_recording_failure_before_last_attempt() -> None:
-    """Earlier attempts just re-raise so ARQ can retry them."""
+async def test_execute_parent_records_failure_on_first_exception() -> None:
+    """ARQ does not retry plain exceptions, so the first attempt already records failure."""
+    parent_id = uuid4()
     parent_use_cases = _ParentUseCases(execute_error=RuntimeError("boom"))
 
     with pytest.raises(RuntimeError, match="boom"):
+        await execute_parent(
+            _context(job_try=MAX_TRIES - 1, parent_use_cases=parent_use_cases),
+            str(parent_id),
+        )
+
+    parent_use_cases.fail_execution.assert_awaited_once_with(
+        parent_id,
+        error_code="worker_execution_failed",
+    )
+
+
+async def test_execute_parent_keeps_pending_state_when_cancelled_before_last_attempt() -> None:
+    """ARQ retries cancelled jobs, so an interrupted shutdown leaves the execution in progress."""
+    parent_use_cases = _ParentUseCases(execute_error=asyncio.CancelledError())
+
+    with pytest.raises(asyncio.CancelledError):
         await execute_parent(
             _context(job_try=MAX_TRIES - 1, parent_use_cases=parent_use_cases),
             str(uuid4()),
         )
 
     parent_use_cases.fail_execution.assert_not_awaited()
+
+
+async def test_execute_parent_records_timeout_before_arq_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The inner deadline records a timeout failure before ARQ's own timeout fires."""
+    parent_id = uuid4()
+    parent_use_cases = _ParentUseCases()
+
+    async def _hang(*_args: object, **_kwargs: object) -> None:
+        await asyncio.sleep(5)
+
+    parent_use_cases.execute_scheduled = AsyncMock(side_effect=_hang)
+    monkeypatch.setattr("app.worker.EXECUTION_DEADLINE_SECONDS", 0.01)
+
+    with pytest.raises(TimeoutError):
+        await execute_parent(_context(job_try=1, parent_use_cases=parent_use_cases), str(parent_id))
+
+    parent_use_cases.fail_execution.assert_awaited_once_with(
+        parent_id,
+        error_code="worker_execution_timeout",
+    )
 
 
 async def test_execute_parent_keeps_original_error_when_failure_recording_fails() -> None:
