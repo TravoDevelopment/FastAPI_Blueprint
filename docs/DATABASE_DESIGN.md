@@ -1,6 +1,6 @@
 # Database Design and Schema
 
-This document outlines the database schema, table columns, and relationships for the application. The system is designed on PostgreSQL, utilizing UUIDs for primary keys, foreign keys for relationships, and soft-delete/audit columns on all tables.
+This document outlines the PostgreSQL schemas, table columns, and relationships for the application. Services own separate schemas and define their own audit and deletion behavior.
 
 ## Entity Relationship Diagram
 
@@ -114,6 +114,20 @@ erDiagram
         timestamptz expires_at "Expiry (IDEMPOTENCY_TTL_HOURS)"
     }
 
+    acquisition_sources {
+        uuid id PK "Source ID"
+        varchar name "Display name (up to 120 characters)"
+        text name_key "Casefolded name (unique index)"
+        text description "Optional description"
+        boolean is_enabled "Available for scraping jobs"
+        jsonb source_urls "Canonical HTTPS URLs"
+        uuid created_by "Creator in identity service (no FK)"
+        uuid updated_by "Last editor in identity service (no FK)"
+        timestamptz created_at "Creation timestamp"
+        timestamptz updated_at "Last update timestamp"
+        int version "Update counter"
+    }
+
     users ||--o{ refresh_tokens : "sessions"
     users ||--o{ one_time_tokens : "verification/reset links"
 ```
@@ -124,7 +138,7 @@ erDiagram
 
 ### 1. Common Audit Columns (`BaseModel`)
 
-All tables inherit from `BaseModel` and include these columns automatically.
+Identity models that inherit from `BaseModel` include these columns automatically.
 
 | Column | Type | Constraints | Description & Comment |
 | :--- | :--- | :--- | :--- |
@@ -246,3 +260,199 @@ Responses of `POST`/`PATCH` requests sent with an `Idempotency-Key` header, so r
 | `response_headers` | `JSONB` | Nullable | Stored `Content-Type`, `Location`, `ETag`. |
 | `response_body` | `BYTEA` | Nullable | Stored body (up to 1 MiB). |
 | `expires_at` | `TIMESTAMPTZ` | Not Null, Indexed | After `IDEMPOTENCY_TTL_HOURS` the key may be reused; expired rows are purged by the worker. |
+
+---
+
+### 8. `data_acquisition.acquisition_sources` Table
+
+Stores Source Registry entries in the data-acquisition service schema (`DB_SCHEMA`, default `data_acquisition`).
+
+| Column | Type | Constraints | Description & Comment |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | Primary Key | Application-assigned source identifier. |
+| `name` | `VARCHAR(120)` | Not Null | Display name with original casing. |
+| `name_key` | `TEXT` | Not Null, unique index `ix_acquisition_sources_name_key` | Unicode-casefolded display name for uniqueness and literal substring filtering. Casefolding can expand a valid display name beyond 120 characters. |
+| `description` | `TEXT` | Nullable | Optional summary of the source. |
+| `is_enabled` | `BOOLEAN` | Not Null, Indexed | Whether the source may be used for scraping jobs. |
+| `source_urls` | `JSONB` | Not Null | List of canonical HTTPS URLs for the source. |
+| `created_by` | `UUID` | Not Null | Identity-service actor who created the source; no cross-service foreign key. |
+| `updated_by` | `UUID` | Not Null | Identity-service actor who last updated the source; no cross-service foreign key. |
+| `created_at` | `TIMESTAMPTZ` | Not Null, Default: `now()` | Insertion timestamp. |
+| `updated_at` | `TIMESTAMPTZ` | Not Null, Default: `now()` | Last modification timestamp, updated by the ORM. |
+| `version` | `INTEGER` | Not Null | Application-managed update counter. |
+## Data Acquisition Service (`data_acquisition` schema)
+
+The Data Acquisition service owns the following PostgreSQL tables. Its `AuditColumnsMixin` supplies `id`,
+`created_at`, `updated_at`, and `version`; unlike the Identity service's models, these tables do not inherit
+`is_active`, `is_deleted`, `created_by`, or `updated_by` unless those fields are defined below.
+
+### Entity Relationship Diagram
+
+```mermaid
+erDiagram
+    scraping_schedules {
+        uuid id PK
+        timestamptz created_at
+        timestamptz updated_at
+        int version
+        varchar name
+        varchar frequency
+        int interval_days
+        timestamptz next_run_at
+        boolean is_enabled
+        boolean is_deleted
+    }
+
+    parent_executions {
+        uuid id PK
+        timestamptz created_at
+        timestamptz updated_at
+        int version
+        varchar trigger_type
+        varchar status
+        uuid schedule_id FK
+        uuid occurrence_id FK
+        boolean discovery_completed
+        timestamptz started_at
+        timestamptz completed_at
+        int total_count
+        int succeeded_count
+        int failed_count
+        int cancelled_count
+    }
+
+    scraping_jobs {
+        uuid id PK
+        timestamptz created_at
+        timestamptz updated_at
+        int version
+        uuid parent_execution_id FK
+        int sequence
+        uuid destination_id
+        varchar place_name
+        uuid category_id
+        varchar facility_category_name
+        varchar status
+        text result_reference
+        int retry_max_attempts
+        int retry_delay_seconds
+    }
+
+    job_attempts {
+        uuid id PK
+        timestamptz created_at
+        timestamptz updated_at
+        int version
+        uuid scraping_job_id FK
+        varchar phase
+        int attempt_number
+        varchar status
+        timestamptz started_at
+        timestamptz finished_at
+        timestamptz next_retry_at
+        text error_code
+    }
+
+    schedule_occurrences {
+        uuid id PK
+        timestamptz created_at
+        timestamptz updated_at
+        int version
+        uuid schedule_id FK
+        text occurrence_key
+        timestamptz due_at
+        varchar status
+        uuid parent_execution_id FK
+    }
+
+    scraping_schedules ||--o{ parent_executions : schedules
+    scraping_schedules ||--o{ schedule_occurrences : generates
+    parent_executions ||--o{ scraping_jobs : contains
+    scraping_jobs ||--o{ job_attempts : records
+    parent_executions o|--o{ schedule_occurrences : claims
+    schedule_occurrences o|--o{ parent_executions : triggers
+```
+
+### Shared Data Acquisition Audit Columns
+
+| Column | Type | Constraints | Description & Comment |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | Primary Key | Stable identifier for domain entities and their references. |
+| `created_at` | `TIMESTAMP WITH TIME ZONE` | Not Null, default `now()` | Records when the row was first persisted, preserving UTC-aware domain timestamps where supplied. |
+| `updated_at` | `TIMESTAMP WITH TIME ZONE` | Not Null, default `now()`, updated on ORM changes | Tracks persistence updates for operational diagnostics and ordering. |
+| `version` | `INTEGER` | Not Null, default `1` in the ORM | Supports the shared platform audit/version convention; repository updates increment it. |
+
+### `scraping_schedules`
+
+| Column | Type | Constraints | Description & Comment |
+| :--- | :--- | :--- | :--- |
+| `name` | `VARCHAR(120)` | Not Null | Human-readable schedule name used by operators. |
+| `frequency` | `VARCHAR(24)` | Not Null | Persisted schedule frequency value, currently `weekly`. |
+| `interval_days` | `INTEGER` | Not Null, greater than `0` | Stores the configured cadence interval. |
+| `next_run_at` | `TIMESTAMPTZ` | Not Null, indexed with `is_enabled` | Determines when the due-schedule query may select this schedule. |
+| `is_enabled` | `BOOLEAN` | Not Null, default `false` | Stops or permits future schedule processing without removing its history. |
+| `is_deleted` | `BOOLEAN` | Not Null, default `false` | Soft-deletion flag; deleted schedules are excluded from due queries while retaining audit history. |
+
+### `parent_executions`
+
+| Column | Type | Constraints | Description & Comment |
+| :--- | :--- | :--- | :--- |
+| `trigger_type` | `VARCHAR(24)` | Not Null | Records whether the parent run was `manual` or `scheduled`. |
+| `status` | `VARCHAR(32)` | Not Null, indexed | Stores discovery and aggregate execution state. |
+| `schedule_id` | `UUID` | Nullable FK to `scraping_schedules.id`, `ON DELETE SET NULL`, indexed | Links scheduled runs to their schedule while retaining execution history if a schedule is removed. |
+| `occurrence_id` | `UUID` | Nullable FK to `schedule_occurrences.id`, `ON DELETE SET NULL` | Records the occurrence that initiated the run, when applicable. |
+| `gn_identifiers` | `JSONB` | Not Null, default `'[]'::jsonb` | Mandatory GN division identifiers scoping scheduled/manual runs. |
+| `discovery_completed` | `BOOLEAN` | Not Null, default `false` | Distinguishes discovery in progress from the child-job execution phase. |
+| `started_at` | `TIMESTAMPTZ` | Nullable | Captures when execution started. |
+| `completed_at` | `TIMESTAMPTZ` | Nullable | Captures terminal completion time for duration and operational reporting. |
+| `total_count` | `INTEGER` | Not Null, default `0`, nonnegative | Number of child jobs discovered for the execution. |
+| `succeeded_count` | `INTEGER` | Not Null, default `0`, nonnegative | Number of successful child jobs in the latest summary. |
+| `failed_count` | `INTEGER` | Not Null, default `0`, nonnegative | Number of failed child jobs in the latest summary. |
+| `cancelled_count` | `INTEGER` | Not Null, default `0`, nonnegative | Number of cancelled child jobs in the latest summary. |
+
+### `scraping_jobs`
+
+| Column | Type | Constraints | Description & Comment |
+| :--- | :--- | :--- | :--- |
+| `parent_execution_id` | `UUID` | Not Null FK to `parent_executions.id`, `ON DELETE CASCADE`, indexed | Associates each child job with the execution whose discovery created it. |
+| `sequence` | `INTEGER` | Not Null, at least `1`, unique with `parent_execution_id` | Discovery order within one parent execution; later jobs cannot begin until earlier jobs are terminal. |
+| `destination_id` | `UUID` | Not Null | Identifies the discovered destination owned outside this module; intentionally no cross-service foreign key is used. |
+| `place_name` | `VARCHAR(160)` | Not Null | Stores the destination name captured by the discovery snapshot. |
+| `latitude` | `FLOAT` | Not Null, default `0` | Destination latitude captured by the discovery snapshot; used as the facility-discovery center. |
+| `longitude` | `FLOAT` | Not Null, default `0` | Destination longitude captured by the discovery snapshot; used as the facility-discovery center. |
+| `category_id` | `UUID` | Nullable (legacy rows) / Not Null for new jobs | Identifies the facility category owned outside this module; intentionally no cross-service foreign key is used. |
+| `category_code` | `VARCHAR(100)` | Not Null, default `''` | Discovery facility category code (e.g. `ACCOMMODATION_FACILITIES`) passed to `discover_facilities`. |
+| `facility_category_name` | `VARCHAR(160)` | Not Null | Stores the facility category name captured by the discovery snapshot. |
+| `radius_meters` | `INTEGER` | Not Null, default `1000` | Facility-discovery search radius for this child job. |
+| `status` | `VARCHAR(32)` | Not Null, indexed | Stores the job lifecycle state, including retryable and terminal outcomes. |
+| `result_reference` | `TEXT` | Nullable | Points to the produced scrape result without storing the result payload in the job row. |
+| `retry_max_attempts` | `INTEGER` | Not Null, default `3`, at least `1` | Persists the domain retry-policy limit used to bound attempts. |
+| `retry_delay_seconds` | `INTEGER` | Not Null, default `60`, nonnegative | Persists the retry-policy delay used to calculate the next retry time. |
+
+### `job_attempts`
+
+| Column | Type | Constraints | Description & Comment |
+| :--- | :--- | :--- | :--- |
+| `scraping_job_id` | `UUID` | Not Null FK to `scraping_jobs.id`, `ON DELETE CASCADE`, indexed | Associates attempt history with its child scraping job. |
+| `phase` | `VARCHAR(24)` | Not Null | Distinguishes scraper attempts from review attempts. |
+| `attempt_number` | `INTEGER` | Not Null, at least `1`, unique with `scraping_job_id` | Orders retries and prevents duplicate attempt numbers for one job. |
+| `status` | `VARCHAR(32)` | Not Null | Records running, successful, retryable-failure, or permanent-failure state. |
+| `started_at` | `TIMESTAMPTZ` | Nullable | Records when the attempt began. |
+| `finished_at` | `TIMESTAMPTZ` | Nullable | Records when the attempt reached an outcome. |
+| `next_retry_at` | `TIMESTAMPTZ` | Nullable, indexed | Records the scheduled retry time when the attempt failed retryably. |
+| `error_code` | `TEXT` | Nullable | Preserves the failure code for diagnostics and retry decisions. |
+
+### `schedule_occurrences`
+
+| Column | Type | Constraints | Description & Comment |
+| :--- | :--- | :--- | :--- |
+| `schedule_id` | `UUID` | Not Null FK to `scraping_schedules.id`, `ON DELETE CASCADE`, indexed | Associates the occurrence with the schedule that generated it. |
+| `occurrence_key` | `TEXT` | Not Null, unique with `schedule_id` | Provides an idempotency key so the same schedule slot cannot be persisted twice. |
+| `due_at` | `TIMESTAMPTZ` | Not Null | Stores the scheduled time represented by this occurrence. |
+| `status` | `VARCHAR(24)` | Not Null, indexed (`ix_schedule_occurrences_status_due_at` with `due_at`) | Persists pending, claimed, processing, completed, or failed state. |
+| `parent_execution_id` | `UUID` | Nullable FK to `parent_executions.id`, `ON DELETE SET NULL`, indexed | Links an occurrence to its claimed execution while preserving the occurrence if that execution is removed. |
+
+### Phase 3 Index & Constraint Notes (`data_acquisition` schema)
+
+- **Query indexes verified with `EXPLAIN ANALYZE`:** `ix_schedule_occurrences_status_due_at` on `schedule_occurrences(status, due_at)`, `ix_parent_executions_status` on `parent_executions(status)`, `ix_scraping_jobs_status` on `scraping_jobs(status)`, and `ix_job_attempts_next_retry_at` on `job_attempts(next_retry_at)` are already present and used by the scheduler/retry queries; no additional index migration is required.
+- **Duplicate prevention constraints:** `facilities` enforces `uq_facilities_name_coords` (`name_key`, `latitude`, `longitude`), `destination_facilities` enforces its composite primary key (`destination_id`, `facility_id`), and `source_references` enforces partial unique indexes `uq_source_references_dest_url` and `uq_source_references_fac_url`. Expected concurrent duplicates are handled idempotently using nested savepoints (`begin_nested()`) or `ON CONFLICT DO NOTHING`.

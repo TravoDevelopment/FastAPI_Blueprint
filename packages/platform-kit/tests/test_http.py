@@ -1,12 +1,15 @@
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from platform_kit.database import Database
 from platform_kit.errors import NotFoundError, PreconditionFailedError
+from platform_kit.http.app import create_service_app
 from platform_kit.http.conditional import check_if_match, etag_for
 from platform_kit.http.problems import PROBLEM_JSON, exception_handlers
 from platform_kit.logging import REDACTED, redact_sensitive
+from platform_kit.settings import ServiceSettings
 
 
 def _app() -> FastAPI:
@@ -30,6 +33,49 @@ def _app() -> FastAPI:
         raise RuntimeError("secret internals")
 
     return app
+
+
+def _service_app() -> FastAPI:
+    router = APIRouter()
+
+    @router.post("/things")
+    async def create() -> dict[str, str]:
+        return {"ok": "true"}
+
+    settings = ServiceSettings(_env_file=None, CORS_ORIGINS="http://localhost:3000")
+    db = Database(url="postgresql+asyncpg://user:pass@localhost:5432/db", schema="public")
+    return create_service_app(settings=settings, db=db, routers=[router], title="Test Service")
+
+
+def test_credentialed_preflight_is_accepted() -> None:
+    """The web app calls cross-origin with `withCredentials` + CSRF header: the preflight
+    must not be rejected (Starlette answers 400 when credentials/headers are missing)."""
+    response = TestClient(_service_app()).options(
+        "/things",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type, x-csrf-token, idempotency-key",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.headers["access-control-allow-credentials"] == "true"
+    allowed_headers = response.headers["access-control-allow-headers"].lower()
+    assert "x-csrf-token" in allowed_headers
+    assert "idempotency-key" in allowed_headers
+
+
+def test_preflight_from_unlisted_origin_gets_no_cors_headers() -> None:
+    response = TestClient(_service_app()).options(
+        "/things",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
 
 
 def test_app_error_becomes_problem_details() -> None:

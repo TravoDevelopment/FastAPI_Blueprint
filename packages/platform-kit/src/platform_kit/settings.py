@@ -7,7 +7,7 @@ startup is refused while an insecure default secret or placeholder is still conf
 
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_SECRET_KEY = "dev-insecure-secret-key-change-me"
@@ -40,7 +40,12 @@ class ServiceSettings(BaseSettings):
 
     # --- Token verification: access tokens are issued by the identity service ---
     # Shared HS256 secret today; move to asymmetric keys + JWKS when more services trust the issuer.
-    JWT_SECRET_KEY: SecretStr = SecretStr(INSECURE_SECRET_KEY)
+    # Accept the issuer's SECRET_KEY in local service .env files, while retaining the
+    # explicit JWT_SECRET_KEY override used by existing deployments.
+    JWT_SECRET_KEY: SecretStr = Field(
+        default=SecretStr(INSECURE_SECRET_KEY),
+        validation_alias=AliasChoices("JWT_SECRET_KEY", "SECRET_KEY"),
+    )
     JWT_ALGORITHM: str = "HS256"
 
     # --- Access control: the central access document (config/access-control.json in the repository;
@@ -51,8 +56,20 @@ class ServiceSettings(BaseSettings):
     # --- HTTP ---
     MAX_REQUEST_BODY_BYTES: int = 1_048_576
     PROBLEM_TYPE_BASE_URI: str = "https://errors.example.com"
-    CORS_ORIGINS: list[str] = []
+    # Comma-separated browser origins allowed by CORS (e.g. "https://app.example.com,http://localhost:3000").
+    # The web app calls this service cross-origin with credentials, so the origin must be listed exactly.
+    CORS_ORIGINS: str = "http://localhost:3000"
     OUTBOUND_HTTP_TIMEOUT_SECONDS: float = 5.0
+
+    @property
+    def cors_origins(self) -> list[str]:
+        """Parsed origins. Accepts comma-separated values, and tolerates the legacy JSON-array
+        form (`["https://app.example.com"]`) still present in older `.env` files / compose projects."""
+        return [
+            origin.strip().strip("[]\"'")
+            for origin in self.CORS_ORIGINS.split(",")
+            if origin.strip().strip("[]\"'")
+        ]
 
     @property
     def database_url(self) -> str:
@@ -73,6 +90,8 @@ class ServiceSettings(BaseSettings):
             errors.append(f"JWT_SECRET_KEY must be set to a random value of at least {MIN_SECRET_KEY_LENGTH} chars")
         if self.DB_PASSWORD.get_secret_value() == INSECURE_DB_PASSWORD:
             errors.append("DB_PASSWORD must not use the development default")
+        if "*" in self.cors_origins:
+            errors.append("CORS_ORIGINS must not contain '*' when credentials are allowed")
         if "example.com" in self.PROBLEM_TYPE_BASE_URI:
             errors.append("PROBLEM_TYPE_BASE_URI must point to your error documentation, not example.com")
         if errors:
