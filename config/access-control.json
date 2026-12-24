@@ -159,6 +159,21 @@
           "runScrapingScheduleNow"
         ]
       }
+    },
+    "searchDiscoverySearch": {
+      "name": "Search Discovery: search",
+      "description": "Create, read, update, archive, restore and delete search.",
+      "endpoints": {
+        "search-discovery": [
+          "createSearch",
+          "listSearch",
+          "getSearch",
+          "updateSearch",
+          "archiveSearch",
+          "restoreSearch",
+          "deleteSearch"
+        ]
+      }
     }
   },
   "roles": {
@@ -169,7 +184,8 @@
       "ownAccount",
       "monitoringItems",
       "dataAcquisitionSourceRegistry",
-      "dataAcquisitionScrapingJobs"
+      "dataAcquisitionScrapingJobs",
+      "searchDiscoverySearch"
     ],
     "admin": [
       "ownAccount",
@@ -180,7 +196,8 @@
       "dataAcquisitionDiscovery",
       "dataAcquisitionPlaceRegistry",
       "dataAcquisitionScrapingJobs",
-      "dataAcquisitionScrapingJobsAdmin"
+      "dataAcquisitionScrapingJobsAdmin",
+      "searchDiscoverySearch"
     ]
   }
 }

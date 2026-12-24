@@ -1,0 +1,19 @@
+# search-discovery release:
+#   helm upgrade --install search-discovery deploy/helm/domain-service \
+#     -f deploy/helm/domain-service/values-search-discovery.yaml --set image.tag=<git-sha>
+
+serviceName: search-discovery
+
+image:
+  repository: ghcr.io/your-org/your-repo/search-discovery
+
+config:
+  DB_SCHEMA: search_discovery
+  PROBLEM_TYPE_BASE_URI: https://errors.example.com
+  # Share rate-limit counters across replicas, e.g. redis://redis:6379/2
+  RATE_LIMIT_STORAGE_URI: memory://
+
+existingSecret: search-discovery-secrets
+
+networkPolicy:
+  allowedCallers: []   # other services' pods (app.kubernetes.io/name) that call this one directly

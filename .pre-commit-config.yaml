@@ -83,6 +83,24 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
+      - id: search-discovery-ruff
+        name: ruff (search-discovery)
+        entry: uv run --directory services/search-discovery task check
+        language: system
+        types: [python]
+        files: ^services/search-discovery/
+        pass_filenames: false
+
+      - id: search-discovery-mypy
+        name: mypy (search-discovery)
+        entry: uv run --directory services/search-discovery mypy .
+        language: system
+        types: [python]
+        # platform-kit changes can break the service's types too.
+        files: ^(services/search-discovery|packages/platform-kit)/
+        pass_filenames: false
+        stages: [pre-push]
+
       - id: platform-kit-checks
         name: ruff + mypy (platform-kit)
         entry: uv run --directory packages/platform-kit task check
