@@ -35,7 +35,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "aiosqlite>=0.22.1",
-    "codegraphs",
+    #"codegraphs",
     "faker>=40.19.1",
     "mypy>=1.20.1",
     "pytest>=9.0.3",
@@ -161,4 +161,4 @@ entrypoint = "app.main:app"
 
 [tool.uv.sources]
 platform-kit = { path = "../../packages/platform-kit", editable = true }
-codegraphs = { path = "../../../codegraphs", editable = true }
+#codegraphs = { path = "../../../codegraphs", editable = true }

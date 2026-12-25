@@ -33,12 +33,12 @@ class InvalidScheduleInterval(UnprocessableError):
     code = "invalid_schedule_interval"
 
 
-class InvalidScrapingUrl(UnprocessableError):
-    code = "invalid_scraping_url"
-
-
 class InvalidJobTransition(ConflictError):
     code = "invalid_job_transition"
+
+
+class PreviousJobNotFinished(ConflictError):
+    code = "previous_job_not_finished"
 
 
 class InvalidParentExecutionState(ConflictError):
@@ -65,6 +65,10 @@ class ScheduleOccurrenceAlreadyClaimed(ConflictError):
     code = "schedule_occurrence_already_claimed"
 
 
+class ScheduleOccurrenceNotFound(NotFoundError):
+    code = "schedule_occurrence_not_found"
+
+
 class ScrapingScheduleNotFound(NotFoundError):
     code = "scraping_schedule_not_found"
 
@@ -80,5 +84,10 @@ class InvalidScrapingScheduleState(ConflictError):
 class InvalidOccurrenceKey(UnprocessableError):
     code = "invalid_occurrence_key"
 
+
 class InvalidAttemptNumber(UnprocessableError):
     code = "invalid_attempt_number"
+
+
+class InvalidGnIdentifiers(UnprocessableError):
+    code = "invalid_gn_identifiers"

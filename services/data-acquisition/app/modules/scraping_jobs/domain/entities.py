@@ -7,7 +7,7 @@ value objects validate immutable values.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from app.modules.scraping_jobs.domain.events import (
@@ -37,8 +37,11 @@ from app.modules.scraping_jobs.domain.policies import (
     ensure_occurrence_can_fail,
     ensure_occurrence_can_start,
     ensure_parent_can_create_jobs,
+    ensure_parent_can_fail,
     ensure_parent_can_recompute_summary,
     ensure_parent_can_start,
+    ensure_previous_jobs_finished,
+    ensure_schedule_can_advance,
     ensure_schedule_can_delete,
     ensure_schedule_can_disable,
     ensure_schedule_can_enable,
@@ -46,30 +49,51 @@ from app.modules.scraping_jobs.domain.policies import (
     is_parent_execution_terminal,
 )
 from app.modules.scraping_jobs.domain.value_objects import (
+    GnIdentifiers,
     JobAttemptPhase,
     JobAttemptStatus,
+    JobSequence,
     OccurrenceKey,
     ParentExecutionStatus,
     RetryPolicy,
     ScheduleFrequency,
     ScheduleName,
     ScheduleOccurrenceStatus,
+    ScheduleType,
     ScrapingJobStatus,
-    SourceUrl,
     TriggerType,
 )
 
 
+@dataclass(frozen=True, slots=True)
+class DiscoverySnapshotItem:
+    """One (place x facility category) pair read from the database for a parent execution."""
+
+    destination_id: UUID
+    place_name: str
+    latitude: float
+    longitude: float
+    category_id: UUID
+    category_code: str
+    facility_category_name: str
+    radius_meters: int = 1000
+
+
 @dataclass(slots=True)
 class ScrapingJob:
-
     # --- Properties -----
 
     id: UUID
     parent_execution_id: UUID
-    source_id: UUID
-    source_url: SourceUrl
-    category_id: UUID
+    sequence: JobSequence
+    destination_id: UUID
+    place_name: str
+    latitude: float = 0.0
+    longitude: float = 0.0
+    category_id: UUID | None = None
+    category_code: str = ""
+    facility_category_name: str = ""
+    radius_meters: int = 1000
     status: ScrapingJobStatus = ScrapingJobStatus.QUEUED
     result_reference: str | None = None
     retry_policy: RetryPolicy = field(default_factory=RetryPolicy)
@@ -84,28 +108,51 @@ class ScrapingJob:
         cls,
         *,
         parent_execution_id: UUID,
-        source_id: UUID,
-        source_url: SourceUrl,
+        sequence: JobSequence,
+        destination_id: UUID,
+        place_name: str,
+        latitude: float,
+        longitude: float,
         category_id: UUID,
+        category_code: str,
+        facility_category_name: str,
+        radius_meters: int = 1000,
         retry_policy: RetryPolicy | None = None,
         at: datetime,
     ) -> "ScrapingJob":
         job = cls(
             id=uuid4(),
             parent_execution_id=parent_execution_id,
-            source_id=source_id,
-            source_url=source_url,
+            sequence=sequence,
+            destination_id=destination_id,
+            place_name=place_name,
+            latitude=latitude,
+            longitude=longitude,
             category_id=category_id,
+            category_code=category_code,
+            facility_category_name=facility_category_name,
+            radius_meters=radius_meters,
             status=ScrapingJobStatus.QUEUED,
             retry_policy=retry_policy or RetryPolicy(),
             created_at=at,
             updated_at=at,
         )
-        job._events.append(ScrapingJobQueued(job.id, at, parent_execution_id, source_id, category_id))
+        job._events.append(
+            ScrapingJobQueued(
+                scraping_job_id=job.id,
+                occurred_at=at,
+                parent_execution_id=parent_execution_id,
+                destination_id=destination_id,
+                place_name=place_name,
+                category_id=category_id,
+                facility_category_name=facility_category_name,
+            )
+        )
         return job
 
-    def begin_scraping(self, *, at: datetime) -> None:
+    def begin_scraping(self, *, at: datetime, previous_jobs: Iterable["ScrapingJob"] = ()) -> None:
         ensure_job_can_begin_scraping(self)
+        ensure_previous_jobs_finished(previous_jobs)
         self.status = ScrapingJobStatus.SCRAPING
         self.updated_at = at
 
@@ -162,13 +209,14 @@ class ScrapingJob:
 
 @dataclass(slots=True)
 class ScrapingSchedule:
-
     # --- Properties -----
     id: UUID
     name: ScheduleName
     frequency: ScheduleFrequency
     interval_days: int
     next_run_at: datetime
+    schedule_type: ScheduleType = ScheduleType.FACILITY
+    gn_identifiers: tuple[str, ...] = ()
     is_enabled: bool = False
     is_deleted: bool = False
     created_at: datetime | None = None
@@ -184,18 +232,22 @@ class ScrapingSchedule:
         next_run_at: datetime,
         at: datetime,
         frequency: ScheduleFrequency = ScheduleFrequency.WEEKLY,
+        schedule_type: ScheduleType = ScheduleType.FACILITY,
         interval_days: int = 7,
+        gn_identifiers: Iterable[str] = (),
     ) -> "ScrapingSchedule":
         if frequency is not ScheduleFrequency.WEEKLY:
-            raise ValueError("Only weekly schedules are supported")
-        if interval_days != 7:
-            raise ValueError("Weekly schedules must use an interval of 7 days")
+            raise ValueError("Only weekly recurrence is supported")
+        if not 1 <= interval_days <= 365:
+            raise ValueError("Schedule interval must be between 1 and 365 days")
         schedule = cls(
             id=uuid4(),
             name=name,
             frequency=frequency,
             interval_days=interval_days,
             next_run_at=next_run_at,
+            schedule_type=schedule_type,
+            gn_identifiers=GnIdentifiers.require_from_iterable(gn_identifiers).values,
             created_at=at,
             updated_at=at,
         )
@@ -226,7 +278,17 @@ class ScrapingSchedule:
         self.is_deleted = True
         self.updated_at = at
 
+    def advance_next_run(self, *, at: datetime) -> None:
+        ensure_schedule_can_advance(self)
+        step = timedelta(days=self.interval_days)
+        next_run = self.next_run_at + step
+        while next_run <= at:
+            next_run += step
+        self.next_run_at = next_run
+        self.updated_at = at
+
     # --- Events -----
+
     def pull_events(self) -> list[DomainEvent]:
         events, self._events = self._events, []
         return events
@@ -262,7 +324,9 @@ class ScheduleOccurrence:
             status=ScheduleOccurrenceStatus.PENDING,
             created_at=at,
         )
-        occurrence._events.append(ScheduleOccurrenceCreated(occurrence.id, at, schedule_id, occurrence_key, due_at))
+        occurrence._events.append(
+            ScheduleOccurrenceCreated(occurrence.id, at, schedule_id, occurrence_key.value, due_at)
+        )
         return occurrence
 
     def claim(self, *, parent_execution_id: UUID, at: datetime) -> None:
@@ -306,6 +370,8 @@ class ParentExecution:
     status: ParentExecutionStatus
     schedule_id: UUID | None = None
     occurrence_id: UUID | None = None
+    schedule_type: ScheduleType = ScheduleType.FACILITY
+    gn_identifiers: tuple[str, ...] = ()
     discovery_completed: bool = False
     created_at: datetime | None = None
     started_at: datetime | None = None
@@ -325,6 +391,8 @@ class ParentExecution:
         at: datetime,
         schedule_id: UUID | None = None,
         occurrence_id: UUID | None = None,
+        schedule_type: ScheduleType = ScheduleType.FACILITY,
+        gn_identifiers: Iterable[str] = (),
     ) -> "ParentExecution":
         ensure_parent_can_start(trigger_type=trigger_type, schedule_id=schedule_id)
         parent = cls(
@@ -333,6 +401,8 @@ class ParentExecution:
             status=ParentExecutionStatus.DISCOVERING,
             schedule_id=schedule_id,
             occurrence_id=occurrence_id,
+            schedule_type=schedule_type,
+            gn_identifiers=GnIdentifiers.require_from_iterable(gn_identifiers).values,
             created_at=at,
             started_at=at,
         )
@@ -342,24 +412,36 @@ class ParentExecution:
     def create_child_jobs(
         self,
         *,
-        discovery_snapshot: Sequence[tuple[UUID, SourceUrl, UUID]],
+        discovery_snapshot: Sequence[DiscoverySnapshotItem],
         at: datetime,
     ) -> list[ScrapingJob]:
         ensure_parent_can_create_jobs(self)
         jobs = [
             ScrapingJob.create_queued(
                 parent_execution_id=self.id,
-                source_id=source_id,
-                source_url=source_url,
-                category_id=category_id,
+                sequence=JobSequence(index),
+                destination_id=item.destination_id,
+                place_name=item.place_name,
+                latitude=item.latitude,
+                longitude=item.longitude,
+                category_id=item.category_id,
+                category_code=item.category_code,
+                facility_category_name=item.facility_category_name,
+                radius_meters=item.radius_meters,
                 at=at,
             )
-            for source_id, source_url, category_id in discovery_snapshot
+            for index, item in enumerate(discovery_snapshot, start=1)
         ]
         self.discovery_completed = True
         self.status = ParentExecutionStatus.RUNNING
         self.total_count = len(jobs)
         return jobs
+
+    def fail(self, *, at: datetime) -> None:
+        ensure_parent_can_fail(self)
+        self.status = ParentExecutionStatus.FAILED
+        self.completed_at = at
+        self._events.append(ParentExecutionCompleted(self.id, at))
 
     def recompute_child_summary(
         self,
@@ -390,7 +472,6 @@ class ParentExecution:
 
 @dataclass(slots=True)
 class JobAttempt:
-
     # --- Properties -----
     id: UUID
     scraping_job_id: UUID
@@ -422,7 +503,7 @@ class JobAttempt:
             status=JobAttemptStatus.RUNNING,
             started_at=at,
         )
-        attempt._events.append(ScrapingJobAttemptStarted(scraping_job_id, attempt.id, at, phase.value, attempt_number))
+        attempt._events.append(ScrapingJobAttemptStarted(attempt.id, at, scraping_job_id, attempt_number))
         return attempt
 
     def mark_successful(self, *, at: datetime) -> None:
@@ -462,6 +543,7 @@ class JobAttempt:
         self.next_retry_at = retry_policy.next_retry_at(after=at)
 
     # --- Events -----
+
     def pull_events(self) -> list[DomainEvent]:
         self._events, events = [], self._events
         return events

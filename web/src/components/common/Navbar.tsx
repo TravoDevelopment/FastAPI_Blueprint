@@ -55,7 +55,7 @@ export function Navbar() {
         </Link>
 
         <div className="relative" ref={containerRef}>
-          <div className="flex gap-12 items-center">
+          <div className="flex gap-6 items-center">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.to}

@@ -4,6 +4,29 @@ from pydantic import ValidationError
 from platform_kit.settings import ServiceSettings
 
 
+def test_cors_origins_parses_comma_separated_values() -> None:
+    settings = ServiceSettings(_env_file=None, CORS_ORIGINS="http://localhost:3000, https://app.example.com")
+    assert settings.cors_origins == ["http://localhost:3000", "https://app.example.com"]
+
+
+def test_cors_origins_tolerates_legacy_json_array_form() -> None:
+    # Older .env files / compose projects used the JSON-array form; the parser must still
+    # recognise the origin so an old deployment does not silently lose CORS.
+    settings = ServiceSettings(_env_file=None, CORS_ORIGINS='["http://localhost:3000"]')
+    assert settings.cors_origins == ["http://localhost:3000"]
+
+
+def test_deployed_environment_rejects_wildcard_cors_origin() -> None:
+    with pytest.raises(ValidationError, match=r"CORS_ORIGINS must not contain '\*'"):
+        ServiceSettings(
+            ENVIRONMENT="production",
+            JWT_SECRET_KEY="a-real-random-secret-key-of-at-least-32-chars",
+            DB_PASSWORD="a-real-password",
+            PROBLEM_TYPE_BASE_URI="https://errors.mycompany.com",
+            CORS_ORIGINS="*",
+        )
+
+
 def test_development_allows_defaults() -> None:
     settings = ServiceSettings(ENVIRONMENT="development")
     assert settings.database_url.startswith("postgresql+asyncpg://")

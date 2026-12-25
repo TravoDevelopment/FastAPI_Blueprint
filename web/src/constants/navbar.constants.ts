@@ -23,6 +23,10 @@ export const NAV_ITEMS = [
     to: "/facilities",
   },
   {
+    label: "Schedules",
+    to: "/schedules",
+  },
+  {
     label: "Profile",
     to: "/profile",
   },

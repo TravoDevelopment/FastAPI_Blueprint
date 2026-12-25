@@ -18,5 +18,9 @@ class ParentExecutionRepository(ABC):
         """Loads a parent or raises ParentExecutionNotFound."""
 
     @abstractmethod
+    async def list_all(self) -> list[ParentExecution]:
+        """Lists every parent execution, ordered by id."""
+
+    @abstractmethod
     async def update(self, parent: ParentExecution) -> None:
         """Saves parent state and summary changes."""

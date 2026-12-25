@@ -10,6 +10,7 @@ To add a query: add an abstract method here, then implement it in both classes.
 
 import builtins
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -74,6 +75,19 @@ class LinkedFacilityRecord:
     distance_type: str
 
 
+@dataclass(frozen=True, slots=True)
+class FacilityCategorySnapshotRecord:
+    """One destination paired with one facility-type category (read-only snapshot row)."""
+
+    destination_id: UUID
+    destination_name: str
+    latitude: float
+    longitude: float
+    facility_category_id: UUID
+    facility_category_name: str
+    category_code: str = ""
+
+
 class SourceRegistryRepository(ABC):
     @abstractmethod
     async def add(self, source: AcquisitionSource) -> None:
@@ -133,6 +147,10 @@ class SourceRegistryRepository(ABC):
     @abstractmethod
     async def add_destination_facility(self, link: DestinationFacility) -> None:
         """Links a destination and facility; raises `InvalidFacilityLink` if already linked."""
+
+    @abstractmethod
+    async def link_exists(self, *, destination_id: UUID, facility_id: UUID) -> bool:
+        """True if this destination and facility are already linked."""
 
     @abstractmethod
     async def add_source_reference(self, source: SourceReference) -> None:
@@ -204,3 +222,29 @@ class SourceRegistryRepository(ABC):
         facility_id: UUID | None,
     ) -> builtins.list[SourceReference]:
         """Supporting source references filtered optionally by owner."""
+
+    @abstractmethod
+    async def get_discovery_snapshot(
+        self,
+    ) -> builtins.list[tuple[UUID, str, UUID, str]]:
+        """
+        Distinct (destination x facility category) pairs reachable through the link tables:
+        destination -> linked facilities -> each facility's facility-type categories.
+
+        Returns tuples of (destination_id, destination_name, facility_category_id, facility_category_name).
+        Used to build discovery snapshots for scraping jobs.
+        """
+
+    @abstractmethod
+    async def list_facility_category_snapshot(
+        self,
+        *,
+        gn_identifiers: Sequence[str] | None = None,
+    ) -> builtins.list[FacilityCategorySnapshotRecord]:
+        """
+        Read-only snapshot: every destination crossed with every facility-type category.
+
+        When ``gn_identifiers`` is provided and non-empty, restricts destinations to those GN areas.
+        Pairs each destination with each category whose type is 'facility'; destination-type
+        categories are ignored. Ordered by destination name then category name.
+        """

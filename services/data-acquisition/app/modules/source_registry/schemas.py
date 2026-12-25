@@ -17,7 +17,11 @@ from platform_kit.http.pagination import CamelModel, PageInfo
 from pydantic import Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from app.modules.source_registry.application.ports import CategoryRecord, LinkedFacilityRecord
+from app.modules.source_registry.application.ports import (
+    CategoryRecord,
+    FacilityCategorySnapshotRecord,
+    LinkedFacilityRecord,
+)
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
     Destination,
@@ -104,7 +108,25 @@ class DestinationCreate(CamelModel):
     latitude: float
     longitude: float
     category_ids: list[UUID]
-    description: str = ""
+    description: dict[str, str] = Field(default_factory=dict)
+    youtube_urls: list[str] = Field(default_factory=list)
+    image_urls: list[str] = Field(default_factory=list)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _normalize_description(cls, value: object) -> dict[str, str]:
+        if value is None:
+            return {}
+        if isinstance(value, str):
+            stripped = value.strip()
+            return {"overview": stripped} if stripped else {}
+        if isinstance(value, dict):
+            return {
+                str(k).strip(): str(v).strip()
+                for k, v in value.items()
+                if str(k).strip() and v is not None and str(v).strip()
+            }
+        raise ValueError("description must be a JSON object or string")
 
 
 class DestinationResponse(CamelModel):
@@ -114,7 +136,9 @@ class DestinationResponse(CamelModel):
     latitude: float
     longitude: float
     category_ids: list[UUID]
-    description: str
+    description: dict[str, str]
+    youtube_urls: list[str] = Field(default_factory=list)
+    image_urls: list[str] = Field(default_factory=list)
     status: RecordStatus
     created_at: datetime | None
     updated_at: datetime | None
@@ -129,6 +153,8 @@ class DestinationResponse(CamelModel):
             longitude=destination.coordinates.longitude,
             category_ids=list(destination.category_ids),
             description=destination.description,
+            youtube_urls=list(destination.youtube_urls),
+            image_urls=list(destination.image_urls),
             status=destination.status,
             created_at=destination.created_at,
             updated_at=destination.updated_at,
@@ -247,6 +273,29 @@ class CategoryResponse(CamelModel):
 
 class CategoryList(CamelModel):
     categories: list[CategoryResponse]
+
+
+class FacilityCategorySnapshotItem(CamelModel):
+    """One destination paired with one facility-type category in the read-only snapshot."""
+
+    destination_id: UUID
+    destination_name: str
+    facility_category_id: UUID
+    facility_category_name: str
+
+    @classmethod
+    def from_record(cls, record: FacilityCategorySnapshotRecord) -> "FacilityCategorySnapshotItem":
+        return cls(
+            destination_id=record.destination_id,
+            destination_name=record.destination_name,
+            facility_category_id=record.facility_category_id,
+            facility_category_name=record.facility_category_name,
+        )
+
+
+class FacilityCategorySnapshotList(CamelModel):
+    snapshots: list[FacilityCategorySnapshotItem]
+    total_count: int
 
 
 class LinkedFacilityResponse(CamelModel):

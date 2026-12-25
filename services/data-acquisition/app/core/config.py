@@ -16,6 +16,7 @@ class Settings(ServiceSettings):
 
     SERVICE_NAME: str = "data-acquisition"
     DB_SCHEMA: str = "data_acquisition"
+    AUTH_COOKIE_NAME: str = "x-path-token"
     # The central access document (config/access-control.json in the repository). The image sets
     # ACCESS_CONFIG_PATH=/app/config/access-control.json; mount a ConfigMap over it to change access.
     ACCESS_CONFIG_PATH: str = str(_SERVICE_DIR.parent.parent / "config" / "access-control.json")
@@ -24,6 +25,9 @@ class Settings(ServiceSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_STORAGE_URI: str = "memory://"
 
+    # --- Background worker (ARQ on Redis): due schedules, occurrences and retries ---
+    REDIS_URL: str | None = None
+
     # --- Business configuration ---
     LLM_API_KEY: SecretStr | None = None
     LLM_BASE_URL: str = "https://api.openai.com/v1"
@@ -31,6 +35,10 @@ class Settings(ServiceSettings):
     LLM_TIMEOUT_SECONDS: float = 30.0
     TAVILY_API_KEY: SecretStr | None = None
     WEB_SEARCH_TIMEOUT_SECONDS: float = 15.0
+    YOUTUBE_API_KEY: SecretStr | None = None
+    GOOGLE_CSE_API_KEY: SecretStr | None = None
+    GOOGLE_CSE_ID: str | None = None
+    MEDIA_SEARCH_TIMEOUT_SECONDS: float = 10.0
     GN_BOUNDARY_URL: str | None = None
     GN_BOUNDARY_TIMEOUT_SECONDS: float = 15.0
 

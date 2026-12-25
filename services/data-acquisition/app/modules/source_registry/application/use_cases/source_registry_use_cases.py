@@ -15,7 +15,7 @@ are injected by container.py, so unit tests pass in-memory fakes.
 """
 
 import builtins
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
@@ -24,6 +24,7 @@ from app.modules.source_registry.application.ports import (
     CategoryRecord,
     DestinationPage,
     EventPublisher,
+    FacilityCategorySnapshotRecord,
     FacilityPage,
     LinkedFacilityRecord,
     SourcePage,
@@ -98,7 +99,9 @@ class RegisterDestinationCommand:
     latitude: float
     longitude: float
     category_ids: tuple[UUID, ...]
-    description: str = ""
+    description: dict[str, str] = field(default_factory=dict)
+    youtube_urls: tuple[str, ...] = ()
+    image_urls: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +242,8 @@ class SourceRegistryUseCases:
             coordinates=coordinates,
             category_ids=command.category_ids,
             description=command.description,
+            youtube_urls=command.youtube_urls,
+            image_urls=command.image_urls,
             at=self.clock(),
             taken=existing is not None,
         )
@@ -318,15 +323,34 @@ class SourceRegistryUseCases:
         name = PlaceName(command.name)
         coordinates = Coordinates(command.latitude, command.longitude)
         existing = await self.repository.find_facility(name=name, coordinates=coordinates)
-        if existing is not None:
-            return existing
-        return await self.register_facility(command)
+        if existing is None:
+            try:
+                return await self.register_facility(command)
+            except DuplicateRegistryRecord:
+                existing = await self.repository.find_facility(name=name, coordinates=coordinates)
+                if existing is None:
+                    raise
+
+        found_types = await self.repository.get_category_types(command.category_ids)
+        ensure_category_assignments(command.category_ids, found_types, expected=CategoryType.FACILITY)
+        if existing.merge_categories(command.category_ids, at=self.clock()):
+            await self.repository.update_facility(existing)
+            self.events.publish_after_commit(existing.pull_events())
+        return existing
 
     async def ensure_facility_link(self, command: LinkFacilityCommand) -> None:
+        if await self.repository.link_exists(
+            destination_id=command.destination_id,
+            facility_id=command.facility_id,
+        ):
+            return
         try:
             await self.link_facility(command)
-        except InvalidFacilityLink as exc:
-            if "already linked" not in str(exc).lower():
+        except InvalidFacilityLink:
+            if not await self.repository.link_exists(
+                destination_id=command.destination_id,
+                facility_id=command.facility_id,
+            ):
                 raise
 
     async def ensure_source_reference(self, command: AddSourceReferenceCommand) -> SourceReference | None:
@@ -337,7 +361,16 @@ class SourceRegistryUseCases:
             facility_id=command.facility_id,
         ):
             return None
-        return await self.add_source_reference(command)
+        try:
+            return await self.add_source_reference(command)
+        except DuplicateRegistryRecord:
+            if await self.repository.source_reference_exists(
+                url=url,
+                destination_id=command.destination_id,
+                facility_id=command.facility_id,
+            ):
+                return None
+            raise
 
     async def approve_destination(self, destination_id: UUID) -> Destination:
         destination = await self.repository.get_destination(destination_id)
@@ -413,3 +446,29 @@ class SourceRegistryUseCases:
             destination_id=destination_id,
             facility_id=facility_id,
         )
+
+    async def get_discovery_snapshot(
+        self,
+    ) -> builtins.list[tuple[UUID, str, UUID, str]]:
+        """
+        Distinct (destination x facility category) pairs reachable through the link tables:
+        destination -> linked facilities -> each facility's facility-type categories.
+
+        Returns tuples of (destination_id, destination_name, facility_category_id, facility_category_name).
+        Used to build discovery snapshots for scraping jobs.
+        """
+        return await self.repository.get_discovery_snapshot()
+
+    async def list_facility_category_snapshot(
+        self,
+        *,
+        gn_identifiers: Sequence[str] | None = None,
+    ) -> builtins.list[FacilityCategorySnapshotRecord]:
+        """
+        Read-only snapshot: every destination crossed with every facility-type category.
+
+        When ``gn_identifiers`` is provided and non-empty, restricts destinations to those GN areas.
+        Pairs each destination with each category whose type is 'facility'; destination-type
+        categories are ignored. Writes nothing.
+        """
+        return await self.repository.list_facility_category_snapshot(gn_identifiers=gn_identifiers)
