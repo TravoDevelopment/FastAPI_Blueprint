@@ -83,6 +83,24 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
+      - id: user-profile-ruff
+        name: ruff (user-profile)
+        entry: uv run --directory services/user-profile task check
+        language: system
+        types: [python]
+        files: ^services/user-profile/
+        pass_filenames: false
+
+      - id: user-profile-mypy
+        name: mypy (user-profile)
+        entry: uv run --directory services/user-profile mypy .
+        language: system
+        types: [python]
+        # platform-kit changes can break the service's types too.
+        files: ^(services/user-profile|packages/platform-kit)/
+        pass_filenames: false
+        stages: [pre-push]
+
       - id: platform-kit-checks
         name: ruff + mypy (platform-kit)
         entry: uv run --directory packages/platform-kit task check

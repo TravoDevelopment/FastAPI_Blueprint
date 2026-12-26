@@ -15,6 +15,7 @@ from uuid import UUID
 
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
+    Category,
     Destination,
     DestinationFacility,
     Facility,
@@ -54,15 +55,7 @@ class FacilityPage:
     total: int
 
 
-@dataclass(frozen=True, slots=True)
-class CategoryRecord:
-    """Seeded reference category record."""
-
-    id: UUID
-    code: str
-    name: str
-    type: CategoryType
-    is_active: bool
+CategoryRecord = Category
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,11 +177,21 @@ class SourceRegistryRepository(ABC):
         """One page of facilities sorted by name, with optional filters."""
 
     @abstractmethod
+    async def add_category(self, category: Category) -> None:
+        """Stores a new category."""
+
+    @abstractmethod
+    async def get_category(self, category_id: UUID) -> Category:
+        """Loads one category; raises `CategoryNotFound` if missing."""
+
+    @abstractmethod
     async def list_categories(
         self,
         *,
         category_type: CategoryType | None,
         active_only: bool,
+        parent_category_id: UUID | None = None,
+        roots_only: bool = False,
     ) -> builtins.list[CategoryRecord]:
         """Reference categories ordered by type and code."""
 

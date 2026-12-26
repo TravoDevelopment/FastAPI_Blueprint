@@ -74,9 +74,7 @@ export function Places() {
           </p>
         </div>
         <Button
-          onClick={() =>
-            alert("Demo: place collection request submitted.")
-          }
+          onClick={() => alert("Demo: place collection request submitted.")}
         >
           ＋ Start collection
         </Button>
@@ -145,12 +143,8 @@ export function Places() {
                         <p className="text-xs text-gray-500">{x.id}</p>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {x.division}
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {x.category}
-                    </td>
+                    <td className="px-4 py-3 text-gray-700">{x.division}</td>
+                    <td className="px-4 py-3 text-gray-700">{x.category}</td>
                     <td className="px-4 py-3 text-gray-700 font-mono text-xs">
                       {x.location}
                     </td>

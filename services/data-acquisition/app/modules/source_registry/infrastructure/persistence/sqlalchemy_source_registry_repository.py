@@ -24,12 +24,14 @@ from app.modules.source_registry.application.ports import (
 )
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
+    Category,
     Destination,
     DestinationFacility,
     Facility,
     SourceReference,
 )
 from app.modules.source_registry.domain.exceptions import (
+    CategoryNotFound,
     DuplicateRegistryRecord,
     InvalidFacilityLink,
     RegistryRecordNotFound,
@@ -432,30 +434,59 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         facilities = [await self._to_facility(row) for row in rows]
         return FacilityPage(facilities=facilities, total=total or 0)
 
+    async def add_category(self, category: Category) -> None:
+        row = CategoryModel(
+            id=category.id,
+            code=category.code,
+            name=category.name,
+            type=category.type.value,
+            is_active=category.is_active,
+            parent_category_id=category.parent_category_id,
+        )
+        self.session.add(row)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise DuplicateRegistryRecord(f"Category {category.code!r} already exists") from exc
+
+    async def get_category(self, category_id: UUID) -> Category:
+        row = await self.session.get(CategoryModel, category_id, populate_existing=True)
+        if row is None:
+            raise CategoryNotFound()
+        return self._to_category(row)
+
     async def list_categories(
         self,
         *,
         category_type: CategoryType | None,
         active_only: bool,
+        parent_category_id: UUID | None = None,
+        roots_only: bool = False,
     ) -> builtins.list[CategoryRecord]:
         conditions = []
         if category_type is not None:
             conditions.append(CategoryModel.type == category_type.value)
         if active_only:
             conditions.append(CategoryModel.is_active.is_(True))
+        if roots_only:
+            conditions.append(CategoryModel.parent_category_id.is_(None))
+        elif parent_category_id is not None:
+            conditions.append(CategoryModel.parent_category_id == parent_category_id)
         rows = await self.session.scalars(
             select(CategoryModel).where(*conditions).order_by(CategoryModel.type, CategoryModel.code)
         )
-        return [
-            CategoryRecord(
-                id=row.id,
-                code=row.code,
-                name=row.name,
-                type=CategoryType(row.type),
-                is_active=row.is_active,
-            )
-            for row in rows
-        ]
+        return [self._to_category(row) for row in rows]
+
+    @staticmethod
+    def _to_category(row: CategoryModel) -> Category:
+        return Category(
+            id=row.id,
+            code=row.code,
+            name=row.name,
+            type=CategoryType(row.type),
+            is_active=row.is_active,
+            parent_category_id=row.parent_category_id,
+        )
 
     async def list_destination_facilities(self, destination_id: UUID) -> builtins.list[LinkedFacilityRecord]:
         rows = (

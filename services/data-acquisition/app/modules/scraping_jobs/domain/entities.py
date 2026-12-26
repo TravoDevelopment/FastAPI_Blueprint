@@ -62,7 +62,6 @@ from app.modules.scraping_jobs.domain.value_objects import (
 
 @dataclass(slots=True)
 class ScrapingJob:
-
     # --- Properties -----
 
     id: UUID
@@ -162,7 +161,6 @@ class ScrapingJob:
 
 @dataclass(slots=True)
 class ScrapingSchedule:
-
     # --- Properties -----
     id: UUID
     name: ScheduleName
@@ -390,7 +388,6 @@ class ParentExecution:
 
 @dataclass(slots=True)
 class JobAttempt:
-
     # --- Properties -----
     id: UUID
     scraping_job_id: UUID

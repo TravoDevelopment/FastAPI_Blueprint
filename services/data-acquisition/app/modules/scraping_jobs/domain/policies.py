@@ -209,8 +209,7 @@ def is_parent_execution_terminal(
         ParentExecutionStatus.CANCELLED,
     }
 
+
 def ensure_valid_attempt_number(attempt_number: int) -> None:
     if attempt_number < 1:
-        raise InvalidAttemptNumber(
-            "Attempt number must be at least 1"
-        )
+        raise InvalidAttemptNumber("Attempt number must be at least 1")

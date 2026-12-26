@@ -7,6 +7,10 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from app.modules.discovery.infrastructure.groq_search_provider import (
+    GroqDestinationSearchProvider,
+    GroqFacilitySearchProvider,
+)
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import config
@@ -24,10 +28,6 @@ from app.modules.discovery.domain.value_objects import (
     DestinationCandidate,
     FacilityCandidate,
     NearbyFacility,
-)
-from app.modules.discovery.infrastructure.groq_search_provider import (
-    GroqDestinationSearchProvider,
-    GroqFacilitySearchProvider,
 )
 from app.modules.discovery.infrastructure.survey_gn_boundary_provider import SurveyGNBoundaryProvider
 

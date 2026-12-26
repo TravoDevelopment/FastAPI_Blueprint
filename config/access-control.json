@@ -92,6 +92,17 @@
         ]
       }
     },
+    "dataAcquisitionCategoryCatalog": {
+      "name": "Data Acquisition: category catalog",
+      "description": "Read reference categories and subcategories.",
+      "endpoints": {
+        "data-acquisition": [
+          "listCategories",
+          "getCategory",
+          "listCategoryChildren"
+        ]
+      }
+    },
     "dataAcquisitionPlaceRegistry": {
       "name": "Data Acquisition: place registry",
       "description": "Register and approve destinations, facilities, links, and source references.",
@@ -107,7 +118,7 @@
           "getDestination",
           "listFacilities",
           "getFacility",
-          "listCategories",
+          "createCategory",
           "listDestinationFacilities",
           "listSourceReferences"
         ]
@@ -136,17 +147,69 @@
           "reconcileParentExecution"
         ]
       }
+    },
+    "dataAcquisitionCategoryRead": {
+      "name": "Data Acquisition: category read",
+      "description": "Read active categories and subcategories for travel personalization.",
+      "endpoints": {
+        "data-acquisition": [
+          "listCategories"
+        ]
+      }
+    },
+    "userProfileUserProfile": {
+      "name": "User Profile: own profile and preferences",
+      "description": "Manage the signed-in user's own profile, preferences, and preferred features.",
+      "endpoints": {
+        "user-profile": [
+          "createUserProfile",
+          "getMyProfile",
+          "updateMyProfile",
+          "deleteMyProfile",
+          "getMyPreferences",
+          "createMyPreferences",
+          "updateMyPreferences",
+          "addMyPreferredFeature",
+          "replaceMyPreferredFeatures",
+          "removeMyPreferredFeature"
+        ]
+      }
+    },
+    "userProfileInternalPersonalization": {
+      "name": "User Profile: internal personalization",
+      "description": "Read a user's personalization data for internal service-to-service calls.",
+      "endpoints": {
+        "user-profile": [
+          "getUserPersonalization"
+        ]
+      }
+    },
+    "userProfileFavoritePlaces": {
+      "name": "User Profile: favorite places",
+      "description": "Save, list, read, and remove the signed-in user's favorite places.",
+      "endpoints": {
+        "user-profile": [
+          "saveMyFavoritePlace",
+          "listMyFavoritePlaces",
+          "getMyFavoritePlace",
+          "removeMyFavoritePlace"
+        ]
+      }
     }
   },
   "roles": {
     "anonymous": [
-      "publicSignIn"
+      "publicSignIn",
+      "dataAcquisitionCategoryCatalog"
     ],
     "user": [
       "ownAccount",
       "monitoringItems",
       "dataAcquisitionSourceRegistry",
-      "dataAcquisitionScrapingJobs"
+      "dataAcquisitionCategoryRead",
+      "dataAcquisitionScrapingJobs",
+      "userProfileUserProfile",
+      "userProfileFavoritePlaces"
     ],
     "admin": [
       "ownAccount",
@@ -156,7 +219,10 @@
       "dataAcquisitionSourceRegistry",
       "dataAcquisitionDiscovery",
       "dataAcquisitionPlaceRegistry",
-      "dataAcquisitionScrapingJobs"
+      "dataAcquisitionScrapingJobs",
+      "userProfileUserProfile",
+      "userProfileInternalPersonalization",
+      "userProfileFavoritePlaces"
     ]
   }
 }

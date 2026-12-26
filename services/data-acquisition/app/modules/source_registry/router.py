@@ -26,6 +26,7 @@ from app.core.security import rate_limit
 from app.modules.auth.dependencies import CurrentUserDep
 from app.modules.source_registry.application.use_cases import (
     AddSourceReferenceCommand,
+    CreateCategoryCommand,
     LinkFacilityCommand,
     RegisterDestinationCommand,
     RegisterFacilityCommand,
@@ -35,6 +36,7 @@ from app.modules.source_registry.application.use_cases import (
 )
 from app.modules.source_registry.domain.value_objects import CategoryType, RecordStatus
 from app.modules.source_registry.schemas import (
+    CategoryCreate,
     CategoryList,
     CategoryResponse,
     DestinationCreate,
@@ -475,6 +477,34 @@ async def get_facility(
     return FacilityResponse.from_entity(await use_cases.get_facility(facility_id))
 
 
+@registry_router.post(
+    "/categories",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_201_CREATED,
+    operation_id="createCategory",
+    summary="Create Category",
+    responses=COMMON_ERRORS,
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def create_category(
+    body: CategoryCreate,
+    response: Response,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> CategoryResponse:
+    category = await use_cases.create_category(
+        CreateCategoryCommand(
+            code=body.code,
+            name=body.name,
+            type=body.type,
+            is_active=body.is_active,
+            parent_category_id=body.parent_category_id,
+        )
+    )
+    response.headers["Location"] = f"/v1/source-registry/categories/{category.id}"
+    return CategoryResponse.from_record(category)
+
+
 @registry_router.get(
     "/categories",
     response_model=CategoryList,
@@ -487,10 +517,53 @@ async def get_facility(
 async def list_categories(
     type: Annotated[CategoryType | None, Query()] = None,
     active_only: Annotated[bool, Query(alias="activeOnly")] = True,
+    parent_category_id: Annotated[UUID | None, Query(alias="parentCategoryId")] = None,
+    roots_only: Annotated[bool, Query(alias="rootsOnly")] = False,
     use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
 ) -> CategoryList:
-    categories = await use_cases.list_categories(category_type=type, active_only=active_only)
-    return CategoryList(categories=[CategoryResponse.from_record(c) for c in categories])
+    categories = await use_cases.list_categories(
+        category_type=type,
+        active_only=active_only,
+        parent_category_id=parent_category_id,
+        roots_only=roots_only,
+    )
+    if roots_only or parent_category_id is not None:
+        return CategoryList(categories=[CategoryResponse.from_record(c) for c in categories])
+    return CategoryList.from_tree(categories)
+
+
+@registry_router.get(
+    "/categories/{category_id}",
+    response_model=CategoryResponse,
+    operation_id="getCategory",
+    summary="Get Category",
+    responses={**COMMON_ERRORS, 404: _problem("Category not found")},
+    dependencies=READ_LIMIT,
+)
+@inject
+async def get_category(
+    category_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> CategoryResponse:
+    return CategoryResponse.from_record(await use_cases.get_category(category_id))
+
+
+@registry_router.get(
+    "/categories/{category_id}/children",
+    response_model=CategoryList,
+    operation_id="listCategoryChildren",
+    summary="List Category Children",
+    responses={**COMMON_ERRORS, 404: _problem("Category not found")},
+    dependencies=READ_LIMIT,
+)
+@inject
+async def list_category_children(
+    category_id: UUID,
+    active_only: Annotated[bool, Query(alias="activeOnly")] = True,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> CategoryList:
+    children = await use_cases.list_category_children(category_id, active_only=active_only)
+    return CategoryList(categories=[CategoryResponse.from_record(c) for c in children])
 
 
 @registry_router.get(

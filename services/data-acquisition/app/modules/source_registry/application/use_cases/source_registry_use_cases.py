@@ -31,6 +31,7 @@ from app.modules.source_registry.application.ports import (
 )
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
+    Category,
     Destination,
     DestinationFacility,
     Facility,
@@ -129,6 +130,18 @@ class AddSourceReferenceCommand:
     url: str
     destination_id: UUID | None = None
     facility_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CreateCategoryCommand:
+    """Input of `create_category`."""
+
+    code: str
+    name: str
+    type: CategoryType
+    is_active: bool = True
+    parent_category_id: UUID | None = None
+    category_id: UUID | None = None
 
 
 # ── Use cases ──────────────────────────────────────────────────────────────────────────────────────
@@ -391,13 +404,64 @@ class SourceRegistryUseCases:
     async def get_facility(self, facility_id: UUID) -> Facility:
         return await self.repository.get_facility(facility_id)
 
+    async def create_category(self, command: CreateCategoryCommand) -> CategoryRecord:
+        name = PlaceName(command.name)
+        parent: Category | None = None
+        ancestor_ids: set[UUID] = set()
+        if command.parent_category_id is not None:
+            parent = await self.repository.get_category(command.parent_category_id)
+            ancestor_ids = await self._collect_category_ancestors(parent)
+        category = Category.create(
+            code=command.code,
+            name=name,
+            category_type=command.type,
+            is_active=command.is_active,
+            parent=parent,
+            ancestor_ids=ancestor_ids,
+            category_id=command.category_id,
+        )
+        await self.repository.add_category(category)
+        return category
+
+    async def _collect_category_ancestors(self, parent: Category) -> set[UUID]:
+        ancestors: set[UUID] = set()
+        current_parent_id = parent.parent_category_id
+        while current_parent_id is not None and current_parent_id not in ancestors:
+            ancestors.add(current_parent_id)
+            ancestor = await self.repository.get_category(current_parent_id)
+            current_parent_id = ancestor.parent_category_id
+        return ancestors
+
+    async def get_category(self, category_id: UUID) -> CategoryRecord:
+        return await self.repository.get_category(category_id)
+
     async def list_categories(
         self,
         *,
         category_type: CategoryType | None = None,
         active_only: bool = True,
+        parent_category_id: UUID | None = None,
+        roots_only: bool = False,
     ) -> builtins.list[CategoryRecord]:
-        return await self.repository.list_categories(category_type=category_type, active_only=active_only)
+        return await self.repository.list_categories(
+            category_type=category_type,
+            active_only=active_only,
+            parent_category_id=parent_category_id,
+            roots_only=roots_only,
+        )
+
+    async def list_category_children(
+        self,
+        category_id: UUID,
+        *,
+        active_only: bool = True,
+    ) -> builtins.list[CategoryRecord]:
+        await self.repository.get_category(category_id)
+        return await self.repository.list_categories(
+            category_type=None,
+            active_only=active_only,
+            parent_category_id=category_id,
+        )
 
     async def list_destination_facilities(self, destination_id: UUID) -> builtins.list[LinkedFacilityRecord]:
         await self.repository.get_destination(destination_id)

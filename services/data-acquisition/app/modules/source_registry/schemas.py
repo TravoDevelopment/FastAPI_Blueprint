@@ -227,26 +227,57 @@ class FacilityList(CamelModel):
     page_info: PageInfo
 
 
+class CategoryCreate(CamelModel):
+    code: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=2, max_length=160)
+    type: CategoryType
+    is_active: bool = True
+    parent_category_id: UUID | None = None
+
+
 class CategoryResponse(CamelModel):
     id: UUID
     code: str
     name: str
     type: CategoryType
     is_active: bool
+    parent_category_id: UUID | None = None
+    children: list["CategoryResponse"] = Field(default_factory=list)
 
     @classmethod
-    def from_record(cls, record: CategoryRecord) -> "CategoryResponse":
+    def from_record(
+        cls,
+        record: CategoryRecord,
+        *,
+        children: list["CategoryResponse"] | None = None,
+    ) -> "CategoryResponse":
         return cls(
             id=record.id,
             code=record.code,
             name=record.name,
             type=record.type,
             is_active=record.is_active,
+            parent_category_id=record.parent_category_id,
+            children=children or [],
         )
 
 
 class CategoryList(CamelModel):
     categories: list[CategoryResponse]
+
+    @classmethod
+    def from_tree(cls, records: list[CategoryRecord]) -> "CategoryList":
+        children_by_parent: dict[UUID | None, list[CategoryRecord]] = {}
+        record_ids = {r.id for r in records}
+        for record in records:
+            parent_key = record.parent_category_id if record.parent_category_id in record_ids else None
+            children_by_parent.setdefault(parent_key, []).append(record)
+
+        def _build(record: CategoryRecord) -> CategoryResponse:
+            child_nodes = [_build(child) for child in children_by_parent.get(record.id, [])]
+            return CategoryResponse.from_record(record, children=child_nodes)
+
+        return cls(categories=[_build(root) for root in children_by_parent.get(None, [])])
 
 
 class LinkedFacilityResponse(CamelModel):

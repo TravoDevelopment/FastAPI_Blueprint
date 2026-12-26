@@ -23,6 +23,7 @@ from uuid import UUID
 from app.modules.source_registry.domain.exceptions import (
     DuplicateRegistryRecord,
     InvalidCategoryAssignment,
+    InvalidCategoryHierarchy,
     InvalidFacilityLink,
     InvalidGnIdentifier,
     InvalidRecordState,
@@ -150,3 +151,22 @@ def ensure_facility_is_unique(name: PlaceName, *, taken: bool) -> None:
     """A facility name must be unique at its coordinates."""
     if taken:
         raise DuplicateRegistryRecord(f"Facility {name.value!r} already exists at these coordinates")
+
+
+def ensure_valid_category_parent(
+    *,
+    category_id: UUID,
+    parent_id: UUID,
+    parent_type: CategoryType,
+    child_type: CategoryType,
+    ancestor_ids: set[UUID] | frozenset[UUID] = frozenset(),
+) -> None:
+    """A category cannot be its own parent, must match its parent's type, and cannot form a cycle."""
+    if category_id == parent_id:
+        raise InvalidCategoryHierarchy("A category cannot be its own parent")
+    if parent_type is not child_type:
+        raise InvalidCategoryHierarchy(
+            f"Parent category type {parent_type.value!r} is incompatible with {child_type.value!r}"
+        )
+    if category_id in ancestor_ids:
+        raise InvalidCategoryHierarchy("Assigning this parent would create a circular category hierarchy")

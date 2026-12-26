@@ -57,8 +57,9 @@ def create_service_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.CORS_ORIGINS,
+            allow_credentials=True,
             allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-            allow_headers=["Authorization", "Content-Type", "If-Match", REQUEST_ID_HEADER],
+            allow_headers=["Authorization", "Content-Type", "If-Match", "X-CSRF-Token", REQUEST_ID_HEADER],
             expose_headers=["ETag", REQUEST_ID_HEADER],
         )
     app.include_router(health_router(db))

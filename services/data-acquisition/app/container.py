@@ -3,8 +3,8 @@ from platform_kit.database import Database, UnitOfWork
 
 from app.core.config import config
 from app.modules.discovery.container import DiscoveryContainer
-from app.modules.source_registry.container import SourceRegistryContainer
 from app.modules.scraping_jobs.container import ScrapingJobsContainer
+from app.modules.source_registry.container import SourceRegistryContainer
 
 
 class Container(containers.DeclarativeContainer):

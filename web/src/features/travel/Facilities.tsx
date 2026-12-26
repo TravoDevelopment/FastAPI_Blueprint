@@ -108,13 +108,9 @@ export function Facilities() {
             key={s.id}
             className="bg-white rounded-xl shadow border border-brand-200/50 overflow-hidden"
           >
-            <div
-              className="flex items-center gap-3 px-6 py-4 border-b border-brand-100/50"
-            >
+            <div className="flex items-center gap-3 px-6 py-4 border-b border-brand-100/50">
               <button
-                onClick={() =>
-                  setExpanded(expanded === s.id ? null : s.id)
-                }
+                onClick={() => setExpanded(expanded === s.id ? null : s.id)}
                 className="w-6 h-6 rounded border border-brand-200/50 flex items-center justify-center text-sm font-bold text-gray-600 hover:bg-brand-50 transition-colors"
               >
                 {expanded === s.id ? "−" : "+"}

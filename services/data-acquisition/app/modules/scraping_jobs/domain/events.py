@@ -70,6 +70,7 @@ class ScheduleOccurrenceCreated(DomainEvent):
     occurrence_key: str
     due_at: datetime
 
+
 @dataclass(frozen=True, slots=True)
 class ScrapingJobAttemptStarted(DomainEvent):
     attempt_id: UUID

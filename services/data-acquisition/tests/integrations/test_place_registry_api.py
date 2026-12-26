@@ -3,8 +3,10 @@
 from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
+import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.source_registry.infrastructure.persistence.models import (
@@ -113,3 +115,118 @@ async def test_register_ella_rock_link_facility_and_approve(
     refs_resp = await http.get(f"{BASE}/source-references", params={"destinationId": dest_id})
     assert refs_resp.status_code == 200
     assert len(refs_resp.json()["sourceReferences"]) == 1
+
+
+async def test_category_hierarchy_endpoints_and_constraints(
+    client: ClientFactory,
+    db_session: AsyncSession,
+) -> None:
+    user_http = await client(user_id=uuid4(), role="user")
+    forbidden_resp = await user_http.post(
+        f"{BASE}/categories",
+        json={"code": "FORBIDDEN_CAT", "name": "Forbidden", "type": "destination"},
+    )
+    assert forbidden_resp.status_code == 403
+
+    http = await client(user_id=uuid4(), role="admin")
+
+    # Seeded categories have parentCategoryId = None
+    seeded_resp = await http.get(f"{BASE}/categories")
+    assert seeded_resp.status_code == 200
+    assert all(cat["parentCategoryId"] is None for cat in seeded_resp.json()["categories"])
+
+    # Create root category
+    root_resp = await http.post(
+        f"{BASE}/categories",
+        json={"code": "ADVENTURE_ROOT", "name": "Adventure Root", "type": "destination"},
+    )
+    assert root_resp.status_code == 201, root_resp.text
+    root_data = root_resp.json()
+    assert root_data["parentCategoryId"] is None
+    assert root_resp.headers["Location"] == f"{BASE}/categories/{root_data['id']}"
+
+    # Create subcategory
+    child_resp = await http.post(
+        f"{BASE}/categories",
+        json={
+            "code": "ROCK_CLIMBING_SUB",
+            "name": "Rock Climbing Sub",
+            "type": "destination",
+            "parentCategoryId": root_data["id"],
+        },
+    )
+    assert child_resp.status_code == 201, child_resp.text
+    child_data = child_resp.json()
+    assert child_data["parentCategoryId"] == root_data["id"]
+
+    # Get by ID
+    get_resp = await http.get(f"{BASE}/categories/{child_data['id']}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["parentCategoryId"] == root_data["id"]
+
+    # List categories returns nested children under their parent
+    nested_resp = await http.get(f"{BASE}/categories")
+    assert nested_resp.status_code == 200
+    nested_by_id = {c["id"]: c for c in nested_resp.json()["categories"]}
+    assert root_data["id"] in nested_by_id
+    assert child_data["id"] not in nested_by_id
+    assert [c["id"] for c in nested_by_id[root_data["id"]]["children"]] == [child_data["id"]]
+
+    # List roots only excludes child
+    roots_resp = await http.get(f"{BASE}/categories", params={"rootsOnly": "true"})
+    assert roots_resp.status_code == 200
+    root_ids = {c["id"] for c in roots_resp.json()["categories"]}
+    assert root_data["id"] in root_ids
+    assert child_data["id"] not in root_ids
+
+    # List direct children
+    children_resp = await http.get(f"{BASE}/categories/{root_data['id']}/children")
+    assert children_resp.status_code == 200
+    assert [c["id"] for c in children_resp.json()["categories"]] == [child_data["id"]]
+
+    # Reject non-existent parent (404)
+    missing_parent_resp = await http.post(
+        f"{BASE}/categories",
+        json={
+            "code": "MISSING_PARENT_CAT",
+            "name": "Missing Parent",
+            "type": "destination",
+            "parentCategoryId": str(uuid4()),
+        },
+    )
+    assert missing_parent_resp.status_code == 404
+
+    # Reject incompatible category type (422)
+    bad_type_resp = await http.post(
+        f"{BASE}/categories",
+        json={
+            "code": "BAD_TYPE_CAT",
+            "name": "Bad Type",
+            "type": "facility",
+            "parentCategoryId": root_data["id"],
+        },
+    )
+    assert bad_type_resp.status_code == 422
+
+    # ON DELETE RESTRICT prevents deleting parent while child exists
+    parent_row = CategoryModel(
+        id=uuid4(),
+        code="RESTRICT_PARENT",
+        name="Restrict Parent",
+        type="destination",
+        is_active=True,
+        parent_category_id=None,
+    )
+    child_row = CategoryModel(
+        id=uuid4(),
+        code="RESTRICT_CHILD",
+        name="Restrict Child",
+        type="destination",
+        is_active=True,
+        parent_category_id=parent_row.id,
+    )
+    db_session.add_all([parent_row, child_row])
+    await db_session.flush()
+    with pytest.raises(IntegrityError):
+        await db_session.execute(delete(CategoryModel).where(CategoryModel.id == parent_row.id))
+    await db_session.rollback()

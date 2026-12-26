@@ -80,5 +80,6 @@ class InvalidScrapingScheduleState(ConflictError):
 class InvalidOccurrenceKey(UnprocessableError):
     code = "invalid_occurrence_key"
 
+
 class InvalidAttemptNumber(UnprocessableError):
     code = "invalid_attempt_number"

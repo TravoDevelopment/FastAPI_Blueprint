@@ -27,6 +27,7 @@ from app.modules.source_registry.domain.events import (
     SourceEnabled,
     SourceUpdated,
 )
+from app.modules.source_registry.domain.exceptions import InvalidCategoryCode
 from app.modules.source_registry.domain.policies import (
     ensure_can_approve,
     ensure_can_archive,
@@ -41,9 +42,11 @@ from app.modules.source_registry.domain.policies import (
     ensure_source_enabled,
     ensure_source_name_is_free,
     ensure_source_not_enabled,
+    ensure_valid_category_parent,
     ensure_valid_distance,
 )
 from app.modules.source_registry.domain.value_objects import (
+    CategoryType,
     Coordinates,
     PlaceName,
     RecordStatus,
@@ -319,3 +322,48 @@ class SourceReference:
 
     def mark_verified(self) -> None:
         self.verification_status = VerificationStatus.VERIFIED
+
+
+@dataclass(frozen=True, slots=True)
+class Category:
+    """Reference category for destinations or facilities, supporting optional parent hierarchy."""
+
+    id: UUID
+    code: str
+    name: str
+    type: CategoryType
+    is_active: bool = True
+    parent_category_id: UUID | None = None
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        code: str,
+        name: PlaceName,
+        category_type: CategoryType,
+        is_active: bool = True,
+        parent: "Category | None" = None,
+        ancestor_ids: set[UUID] | frozenset[UUID] = frozenset(),
+        category_id: UUID | None = None,
+    ) -> "Category":
+        resolved_id = category_id or uuid4()
+        normalized_code = code.strip().upper()
+        if not normalized_code or len(normalized_code) > 100:
+            raise InvalidCategoryCode("Category code must be 1-100 non-whitespace characters")
+        if parent is not None:
+            ensure_valid_category_parent(
+                category_id=resolved_id,
+                parent_id=parent.id,
+                parent_type=parent.type,
+                child_type=category_type,
+                ancestor_ids=ancestor_ids,
+            )
+        return cls(
+            id=resolved_id,
+            code=normalized_code,
+            name=name.value,
+            type=category_type,
+            is_active=is_active,
+            parent_category_id=parent.id if parent is not None else None,
+        )

@@ -152,3 +152,24 @@ class DuplicateRegistryRecord(ConflictError):
     """A destination, facility, or source reference with the same identity already exists."""
 
     code = "duplicate_registry_record"
+
+
+class CategoryNotFound(NotFoundError):
+    """No category with this id (raised by the repository)."""
+
+    code = "category_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Category not found")
+
+
+class InvalidCategoryHierarchy(UnprocessableError):
+    """The category parent assignment is invalid (self-parent, type mismatch, or cycle)."""
+
+    code = "invalid_category_hierarchy"
+
+
+class InvalidCategoryCode(UnprocessableError):
+    """The category code is blank or exceeds 100 characters."""
+
+    code = "invalid_category_code"

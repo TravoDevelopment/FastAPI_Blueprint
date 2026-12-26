@@ -16,6 +16,7 @@ from app.modules.source_registry.application.ports import (
 )
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
+    Category,
     Destination,
     DestinationFacility,
     Facility,
@@ -23,6 +24,7 @@ from app.modules.source_registry.domain.entities import (
 )
 from app.modules.source_registry.domain.events import DomainEvent, RegistryEvent
 from app.modules.source_registry.domain.exceptions import (
+    CategoryNotFound,
     DuplicateRegistryRecord,
     InvalidFacilityLink,
     RegistryRecordNotFound,
@@ -45,6 +47,7 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
         self.facilities: dict[UUID, Facility] = {}
         self.categories: dict[UUID, CategoryType] = {}
         self.category_codes: dict[str, tuple[UUID, CategoryType]] = {}
+        self.category_records: dict[UUID, Category] = {}
         self.links: dict[tuple[UUID, UUID], DestinationFacility] = {}
         self.source_references: dict[UUID, SourceReference] = {}
 
@@ -219,18 +222,43 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
         )
         return FacilityPage(facilities=deepcopy(matches[offset : offset + limit]), total=len(matches))
 
+    async def add_category(self, category: Category) -> None:
+        if any(c.code == category.code for c in self.category_records.values()) or category.code in self.category_codes:
+            raise DuplicateRegistryRecord(f"Category {category.code!r} already exists")
+        self.category_records[category.id] = category
+        if category.is_active:
+            self.categories[category.id] = category.type
+            self.category_codes[category.code] = (category.id, category.type)
+
+    async def get_category(self, category_id: UUID) -> Category:
+        record = self.category_records.get(category_id)
+        if record is None:
+            raise CategoryNotFound()
+        return record
+
     async def list_categories(
         self,
         *,
         category_type: CategoryType | None,
         active_only: bool,
+        parent_category_id: UUID | None = None,
+        roots_only: bool = False,
     ) -> builtins.list[CategoryRecord]:
-        del active_only
-        records = [
-            CategoryRecord(id=cid, code=code, name=code.title(), type=ctype, is_active=True)
-            for code, (cid, ctype) in self.category_codes.items()
-            if (category_type is None or ctype is category_type)
-        ]
+        if self.category_records:
+            records = [
+                c
+                for c in self.category_records.values()
+                if (category_type is None or c.type is category_type)
+                and (not active_only or c.is_active)
+                and (not roots_only or c.parent_category_id is None)
+                and (parent_category_id is None or c.parent_category_id == parent_category_id)
+            ]
+        else:
+            records = [
+                CategoryRecord(id=cid, code=code, name=code.title(), type=ctype, is_active=True)
+                for code, (cid, ctype) in self.category_codes.items()
+                if (category_type is None or ctype is category_type) and (parent_category_id is None)
+            ]
         return sorted(records, key=lambda r: (r.type.value, r.code))
 
     async def list_destination_facilities(self, destination_id: UUID) -> builtins.list[LinkedFacilityRecord]:

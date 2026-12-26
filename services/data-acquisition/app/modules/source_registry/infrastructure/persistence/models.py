@@ -28,7 +28,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import config
 from app.db import Base
@@ -86,6 +86,22 @@ class CategoryModel(AuditColumnsMixin, Base):
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     type: Mapped[str] = mapped_column(String(16), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    parent_category_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.categories.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    parent: Mapped["CategoryModel | None"] = relationship(
+        "CategoryModel",
+        remote_side="CategoryModel.id",
+        back_populates="children",
+    )
+    children: Mapped[list["CategoryModel"]] = relationship(
+        "CategoryModel",
+        back_populates="parent",
+    )
 
 
 destination_categories = Table(
