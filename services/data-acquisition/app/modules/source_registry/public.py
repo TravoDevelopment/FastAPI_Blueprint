@@ -9,6 +9,7 @@ call `/v1/sources` over HTTP.
 from app.modules.source_registry.application.ports import FacilityCategorySnapshotRecord
 from app.modules.source_registry.application.use_cases import (
     AddSourceReferenceCommand,
+    CreateCategoryCommand,
     LinkFacilityCommand,
     RegisterDestinationCommand,
     RegisterFacilityCommand,
@@ -18,6 +19,7 @@ from app.modules.source_registry.application.use_cases import (
 )
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
+    Category,
     Destination,
     DestinationFacility,
     Facility,
@@ -33,7 +35,9 @@ from app.modules.source_registry.domain.value_objects import CategoryType
 __all__ = [
     "AcquisitionSource",
     "AddSourceReferenceCommand",
+    "Category",
     "CategoryType",
+    "CreateCategoryCommand",
     "Destination",
     "DestinationFacility",
     "DuplicateRegistryRecord",

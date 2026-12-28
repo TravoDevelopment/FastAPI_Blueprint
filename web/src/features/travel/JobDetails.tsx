@@ -1,6 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowLeft, Building2, MapPinned, ExternalLink, CircleHelp, Check, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Building2,
+  MapPinned,
+  ExternalLink,
+  CircleHelp,
+  Check,
+  X,
+} from "lucide-react";
 import { Button } from "../../components/common/Button";
 
 const seedFacilities = [
@@ -95,8 +103,7 @@ interface JobDetailsRouteProps {
 
 export function JobDetailsRoute({ jobId }: JobDetailsRouteProps) {
   const navigate = useNavigate();
-  const item =
-    seedFacilities.find((x) => x.id === jobId) ?? seedFacilities[0];
+  const item = seedFacilities.find((x) => x.id === jobId) ?? seedFacilities[0];
   const [status, setStatus] = useState(item.status);
   const [tab, setTab] = useState("Overview");
 
@@ -121,8 +128,7 @@ export function JobDetailsRoute({ jobId }: JobDetailsRouteProps) {
           </h2>
           <h1 className="text-2xl font-bold text-brand-600">{item.name}</h1>
           <p className="text-gray-700 text-sm mt-1">
-            Review the result returned by the facility collection job ·
-            {item.id}
+            Review the result returned by the facility collection job ·{item.id}
           </p>
         </div>
         <StatusBadge value="Completed" />

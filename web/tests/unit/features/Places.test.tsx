@@ -35,7 +35,9 @@ describe("Places", () => {
     const input = screen.getByPlaceholderText("Search places or categories...");
     fireEvent.change(input, { target: { value: "Pidurangala" } });
     expect(screen.getByText("Pidurangala Rock")).toBeInTheDocument();
-    expect(screen.queryByText("Minneriya National Park")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Minneriya National Park"),
+    ).not.toBeInTheDocument();
   });
 
   it("shows empty state when no places match search", () => {

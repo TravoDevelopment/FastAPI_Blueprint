@@ -6,12 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.source_registry.application.use_cases import (
     AddSourceReferenceCommand,
+    CreateCategoryCommand,
     LinkFacilityCommand,
     RegisterDestinationCommand,
     RegisterFacilityCommand,
     SourceRegistryUseCases,
 )
 from app.modules.source_registry.domain.entities import (
+    Category,
     Destination,
     DestinationFacility,
     Facility,
@@ -19,8 +21,10 @@ from app.modules.source_registry.domain.entities import (
 )
 from app.modules.source_registry.domain.events import DestinationApproved, FacilityApproved
 from app.modules.source_registry.domain.exceptions import (
+    CategoryNotFound,
     DuplicateRegistryRecord,
     InvalidCategoryAssignment,
+    InvalidCategoryHierarchy,
     InvalidCoordinates,
     InvalidFacilityLink,
     InvalidGnIdentifier,
