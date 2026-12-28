@@ -15,8 +15,10 @@ class ScrapingJobQueued(DomainEvent):
     scraping_job_id: UUID
     occurred_at: datetime
     parent_execution_id: UUID
-    source_id: UUID
+    destination_id: UUID
+    place_name: str
     category_id: UUID
+    facility_category_name: str
 
 
 @dataclass(frozen=True, slots=True)

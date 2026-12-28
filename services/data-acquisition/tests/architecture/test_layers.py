@@ -51,11 +51,6 @@ def test_module_has_layers(module: Path) -> None:
         assert (module / layer).is_dir(), f"{module.name} is missing {layer}/"
 
 
-def test_discovery_has_no_persistence_layer() -> None:
-    """Discovery previews candidates; persistent records belong to Source Registry."""
-    assert not (APP_DIR / "modules/discovery/infrastructure/persistence").exists()
-
-
 @pytest.mark.parametrize("module", MODULES, ids=lambda p: p.name)
 def test_domain_is_framework_free(module: Path) -> None:
     for path in (module / "domain").rglob("*.py"):

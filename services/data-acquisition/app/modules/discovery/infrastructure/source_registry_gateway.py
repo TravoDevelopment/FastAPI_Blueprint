@@ -41,6 +41,8 @@ class SourceRegistryGateway(RegistryGateway):
                 longitude=candidate.coordinates.longitude,
                 category_ids=category_ids,
                 description=candidate.description,
+                youtube_urls=candidate.youtube_urls,
+                image_urls=candidate.image_urls,
             )
         )
         for url in candidate.source_urls:

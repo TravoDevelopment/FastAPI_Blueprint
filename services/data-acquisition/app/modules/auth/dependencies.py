@@ -23,19 +23,25 @@ def roles_of(principal: Principal) -> frozenset[str]:
 
 
 def _extract_token(request: Request, authorization: str | None) -> str:
-    if authorization:
+    if authorization and authorization.strip():
         return bearer_token(authorization)
-    cookie_token = request.cookies.get(AUTH_COOKIE_NAME)
-    if cookie_token:
-        return cookie_token
-    return bearer_token(None)
+    cookie_token = request.cookies.get(config.AUTH_COOKIE_NAME) or request.cookies.get("access_token")
+    if cookie_token and cookie_token.strip():
+        return cookie_token.strip()
+    return bearer_token(authorization)
 
 
-async def get_current_user(request: Request, authorization: Annotated[str | None, Header()] = None) -> Principal:
+async def get_current_user(
+    request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+) -> Principal:
     return _verifier.verify(_extract_token(request, authorization))
 
 
-async def get_access_subject(request: Request, authorization: Annotated[str | None, Header()] = None) -> AccessSubject:
+async def get_access_subject(
+    request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+) -> AccessSubject:
     try:
         principal = _verifier.verify(_extract_token(request, authorization))
     except AuthenticationError as e:

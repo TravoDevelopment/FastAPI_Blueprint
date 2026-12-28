@@ -86,6 +86,8 @@
       "description": "Administrator-only destination and facility discovery previews.",
       "endpoints": {
         "data-acquisition": [
+          "searchGnDivisions",
+          "listGnDivisionGroups",
           "discoverDestinations",
           "discoverFacilities",
           "discoverArea"
@@ -119,6 +121,8 @@
           "listFacilities",
           "getFacility",
           "createCategory",
+          "listCategories",
+          "listFacilityCategorySnapshot",
           "listDestinationFacilities",
           "listSourceReferences"
         ]
@@ -130,6 +134,8 @@
       "endpoints": {
         "data-acquisition": [
           "getScrapingJob",
+          "listAllScrapingJobs",
+          "listScrapingJobAttempts",
           "listScrapingJobsByParentExecution",
           "beginScrapingJob",
           "recordScrapingResult",
@@ -138,12 +144,21 @@
           "failScrapingJob",
           "cancelScrapingJob",
           "createScrapingSchedule",
+          "createBulkScrapingSchedules",
+          "getScrapingSchedule",
+          "listAllScrapingSchedules",
           "enableScrapingSchedule",
           "disableScrapingSchedule",
           "deleteScrapingSchedule",
           "startParentExecution",
+          "getParentExecution",
+          "listAllParentExecutions",
           "discoverAndCreateScrapingJobs",
+          "createScheduleOccurrence",
+          "getScheduleOccurrence",
+          "listAllScheduleOccurrences",
           "claimScheduleOccurrence",
+          "executeParentExecution",
           "reconcileParentExecution"
         ]
       }
@@ -193,6 +208,12 @@
           "listMyFavoritePlaces",
           "getMyFavoritePlace",
           "removeMyFavoritePlace"
+    "dataAcquisitionScrapingJobsAdmin": {
+      "name": "Data Acquisition: scraping jobs administration",
+      "description": "Administrator-only manual triggers for scraping schedules.",
+      "endpoints": {
+        "data-acquisition": [
+          "runScrapingScheduleNow"
         ]
       }
     }
@@ -223,6 +244,7 @@
       "userProfileUserProfile",
       "userProfileInternalPersonalization",
       "userProfileFavoritePlaces"
+      "dataAcquisitionScrapingJobsAdmin"
     ]
   }
 }

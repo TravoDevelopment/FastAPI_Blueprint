@@ -1,5 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { MapPin, Check, Building2, Play, ChevronRight } from "lucide-react";
+import {
+  Building2,
+  CalendarClock,
+  Check,
+  ChevronRight,
+  MapPin,
+  Play,
+} from "lucide-react";
 
 function StatCard({
   icon: Icon,
@@ -97,6 +104,13 @@ const quickActions = [
     icon: Building2,
     color: "purple" as const,
   },
+  {
+    to: "/schedules",
+    label: "Run schedules",
+    description: "Review and trigger collection schedules",
+    icon: CalendarClock,
+    color: "blue" as const,
+  },
 ];
 
 export function Dashboard() {
@@ -106,7 +120,7 @@ export function Dashboard() {
         <div>
           <h1 className="text-3xl font-bold text-brand-600">Dashboard</h1>
           <p className="text-gray-700 mt-1">
-            Here's what's happening across your travel data.
+            Here&apos;s what&apos;s happening across your travel data.
           </p>
         </div>
         <span className="text-xs font-bold uppercase tracking-wider text-brand-400 bg-brand-400/10 px-3 py-1.5 rounded-full">

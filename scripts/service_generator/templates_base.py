@@ -41,7 +41,8 @@ RATE_LIMIT_STORAGE_URI=memory://
 
 # --- HTTP ---
 PROBLEM_TYPE_BASE_URI=https://errors.example.com
-CORS_ORIGINS=["http://localhost:3000"]
+# Comma-separated browser origins allowed by CORS (the web app origin, with credentials).
+CORS_ORIGINS=http://localhost:3000
 
 # --- Business configuration ---
 ''',
@@ -1196,7 +1197,7 @@ COMPOSE_BLOCK = r'''  # --- {{service}}: an independent domain service (own imag
       # Verifies the access tokens the identity service issues, so it must equal the identity service's SECRET_KEY.
       JWT_SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (see .env.example)}
       PROBLEM_TYPE_BASE_URI: ${PROBLEM_TYPE_BASE_URI:-https://errors.localhost.test}
-      CORS_ORIGINS: '["${FRONTEND_URL:-http://localhost:3000}"]'
+      CORS_ORIGINS: ${FRONTEND_URL:-http://localhost:3000}
       RATE_LIMIT_STORAGE_URI: redis://redis:6379/2
     depends_on:
       db:

@@ -1,5 +1,13 @@
 {
   "plugins": [
     "../.agents"
-  ]
+  ],
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://localhost:20128",
+    "ANTHROPIC_AUTH_TOKEN": "sk-a360aa0d60841de9-8858f3-8e479367",
+    "ANTHROPIC_MODEL": "omniroute-combo",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "omniroute-combo",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "omniroute-combo",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "omniroute-combo"
+  }
 }

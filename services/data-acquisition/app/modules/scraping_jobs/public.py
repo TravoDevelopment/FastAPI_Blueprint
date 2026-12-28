@@ -14,18 +14,22 @@ from app.modules.scraping_jobs.application.use_cases import (
     StartParentExecutionCommand,
 )
 from app.modules.scraping_jobs.domain.entities import (
+    DiscoverySnapshotItem,
     ParentExecution,
     ScrapingJob,
     ScrapingSchedule,
 )
 from app.modules.scraping_jobs.domain.value_objects import (
+    JobSequence,
     ParentExecutionStatus,
     ScrapingJobStatus,
 )
 
 __all__ = [
     "CreateScrapingScheduleCommand",
+    "DiscoverySnapshotItem",
     "FailScrapingJobCommand",
+    "JobSequence",
     "ParentExecution",
     "ParentExecutionStatus",
     "ParentExecutionUseCases",

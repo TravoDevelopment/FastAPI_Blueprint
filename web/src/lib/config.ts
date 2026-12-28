@@ -10,7 +10,5 @@ export const apiBaseUrl = (): string =>
   (import.meta.env.DEV ? "http://localhost:8000" : "");
 
 export const dataAcquisitionBaseUrl = (): string =>
-  import.meta.env.VITE_DATA_ACQUISITION_URL ?? "http://localhost:8020";
-
-export const userProfileBaseUrl = (): string =>
-  import.meta.env.VITE_USER_PROFILE_URL ?? "http://localhost:8030";
+  import.meta.env.VITE_DATA_ACQUISITION_URL ??
+  (import.meta.env.DEV ? "http://localhost:8020" : "");
