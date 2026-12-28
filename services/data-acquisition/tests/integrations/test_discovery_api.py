@@ -7,10 +7,6 @@ from uuid import uuid4
 
 import jwt
 import pytest
-from app.modules.discovery.infrastructure.groq_search_provider import (
-    GroqDestinationSearchProvider,
-    GroqFacilitySearchProvider,
-)
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import config

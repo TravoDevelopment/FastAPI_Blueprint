@@ -34,7 +34,7 @@ def upgrade() -> None:
         END
         """
     )
-    op.execute(f'ALTER TABLE "{SCHEMA}".destinations ALTER COLUMN description SET DEFAULT \'{{}}\'::jsonb')
+    op.execute(f"ALTER TABLE \"{SCHEMA}\".destinations ALTER COLUMN description SET DEFAULT '{{}}'::jsonb")
 
 
 def downgrade() -> None:

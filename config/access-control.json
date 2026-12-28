@@ -208,6 +208,9 @@
           "listMyFavoritePlaces",
           "getMyFavoritePlace",
           "removeMyFavoritePlace"
+        ]
+      }
+    },
     "dataAcquisitionScrapingJobsAdmin": {
       "name": "Data Acquisition: scraping jobs administration",
       "description": "Administrator-only manual triggers for scraping schedules.",
@@ -243,7 +246,7 @@
       "dataAcquisitionScrapingJobs",
       "userProfileUserProfile",
       "userProfileInternalPersonalization",
-      "userProfileFavoritePlaces"
+      "userProfileFavoritePlaces",
       "dataAcquisitionScrapingJobsAdmin"
     ]
   }

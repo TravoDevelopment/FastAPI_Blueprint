@@ -253,6 +253,9 @@ services:
       - "8030:8000"
     depends_on:
       user-profile-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
   data-acquisition-worker:
     build:
       context: .
@@ -281,6 +284,8 @@ services:
       args:
         # The browser calls the API directly on :8000 in this setup.
         VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+        VITE_DATA_ACQUISITION_URL: ${VITE_DATA_ACQUISITION_URL:-http://localhost:8020}
+        VITE_USER_PROFILE_URL: ${VITE_USER_PROFILE_URL:-http://localhost:8030}
         APP_VERSION: ${APP_VERSION:-0.0.0-local}
     container_name: boost-frontend
     environment:

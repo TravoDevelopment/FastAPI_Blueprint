@@ -6,14 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.source_registry.application.use_cases import (
     AddSourceReferenceCommand,
-    CreateCategoryCommand,
     LinkFacilityCommand,
     RegisterDestinationCommand,
     RegisterFacilityCommand,
     SourceRegistryUseCases,
 )
 from app.modules.source_registry.domain.entities import (
-    Category,
     Destination,
     DestinationFacility,
     Facility,
@@ -21,10 +19,8 @@ from app.modules.source_registry.domain.entities import (
 )
 from app.modules.source_registry.domain.events import DestinationApproved, FacilityApproved
 from app.modules.source_registry.domain.exceptions import (
-    CategoryNotFound,
     DuplicateRegistryRecord,
     InvalidCategoryAssignment,
-    InvalidCategoryHierarchy,
     InvalidCoordinates,
     InvalidFacilityLink,
     InvalidGnIdentifier,
@@ -81,7 +77,9 @@ def test_destination_and_facility_lifecycle_transitions() -> None:
     assert dest.status.value == RecordStatus.APPROVED
     assert any(isinstance(e, DestinationApproved) for e in dest.pull_events())
     with pytest.raises(InvalidRecordState):
-        dest.update(name=PlaceName("Ella Rock 2"), coordinates=Coordinates(6.85, 81.05), description={"overview": "x"}, at=NOW)
+        dest.update(
+            name=PlaceName("Ella Rock 2"), coordinates=Coordinates(6.85, 81.05), description={"overview": "x"}, at=NOW
+        )
     dest.archive(at=NOW)
     assert dest.status.value == RecordStatus.ARCHIVED
 

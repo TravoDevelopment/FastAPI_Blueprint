@@ -26,9 +26,33 @@ class _FakeGnDivisionRepo(GnDivisionRepository):
 
 def test_assign_groups_sorts_and_balances_divisions() -> None:
     records = [
-        {"gn_identifier": "3", "gnd_code": "", "new_gnd_code": "", "name": "C", "dsd": "D2", "district": "Matale", "geojson_geometry": ""},
-        {"gn_identifier": "1", "gnd_code": "", "new_gnd_code": "", "name": "A", "dsd": "D1", "district": "Colombo", "geojson_geometry": ""},
-        {"gn_identifier": "2", "gnd_code": "", "new_gnd_code": "", "name": "B", "dsd": "D1", "district": "Colombo", "geojson_geometry": ""},
+        {
+            "gn_identifier": "3",
+            "gnd_code": "",
+            "new_gnd_code": "",
+            "name": "C",
+            "dsd": "D2",
+            "district": "Matale",
+            "geojson_geometry": "",
+        },
+        {
+            "gn_identifier": "1",
+            "gnd_code": "",
+            "new_gnd_code": "",
+            "name": "A",
+            "dsd": "D1",
+            "district": "Colombo",
+            "geojson_geometry": "",
+        },
+        {
+            "gn_identifier": "2",
+            "gnd_code": "",
+            "new_gnd_code": "",
+            "name": "B",
+            "dsd": "D1",
+            "district": "Colombo",
+            "geojson_geometry": "",
+        },
     ]
     grouped = assign_groups(records, group_size=2)
 
