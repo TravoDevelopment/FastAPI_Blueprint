@@ -43,6 +43,15 @@ class SourceRegistryGateway(RegistryGateway):
                 description=candidate.description,
                 youtube_urls=candidate.youtube_urls,
                 image_urls=candidate.image_urls,
+                payload={
+                    "name": candidate.name,
+                    "gn_identifier": gn_identifier,
+                    "latitude": candidate.coordinates.latitude,
+                    "longitude": candidate.coordinates.longitude,
+                    "category_codes": list(candidate.category_codes),
+                    "description": dict(candidate.description),
+                    "source_urls": list(candidate.source_urls),
+                },
             )
         )
         for url in candidate.source_urls:
@@ -69,6 +78,14 @@ class SourceRegistryGateway(RegistryGateway):
                 longitude=facility_candidate.coordinates.longitude,
                 category_ids=category_ids,
                 details={"summary": facility_candidate.details} if facility_candidate.details else {},
+                payload={
+                    "name": facility_candidate.name,
+                    "latitude": facility_candidate.coordinates.latitude,
+                    "longitude": facility_candidate.coordinates.longitude,
+                    "category_codes": list(facility_candidate.category_codes),
+                    "details": facility_candidate.details,
+                    "source_urls": list(facility_candidate.source_urls),
+                },
             )
         )
         await self.source_registry.ensure_facility_link(

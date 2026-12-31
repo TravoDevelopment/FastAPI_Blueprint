@@ -22,7 +22,7 @@ x-api-env: &api-env
 
 services:
   db:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: boost-db
     environment:
       POSTGRES_USER: ${DB_USERNAME:-app}
@@ -187,6 +187,18 @@ services:
       GOOGLE_CSE_ID: ${GOOGLE_CSE_ID:-}
       GN_BOUNDARY_URL: ${GN_BOUNDARY_URL:-https://lis.survey.gov.lk/server/rest/services/Admin_boundaries/FeatureServer/0}
       GN_BOUNDARY_TIMEOUT_SECONDS: ${GN_BOUNDARY_TIMEOUT_SECONDS:-30.0}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1536}
+      EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-30.0}
+      NEO4J_URI: ${NEO4J_URI:-}
+      NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+      NEO4J_DATABASE: ${NEO4J_DATABASE:-neo4j}
+      AUTO_APPROVAL_BATCH_SIZE: ${AUTO_APPROVAL_BATCH_SIZE:-100}
+      OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-50}
+      OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-5}
     depends_on:
       db:
         condition: service_healthy

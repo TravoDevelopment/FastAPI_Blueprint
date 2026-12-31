@@ -3,17 +3,28 @@
 import builtins
 from collections.abc import Sequence
 from copy import deepcopy
-from uuid import UUID
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
 
 from app.modules.source_registry.application.ports import (
     CategoryRecord,
+    DestinationIndexingContext,
     DestinationPage,
+    EmbeddingService,
     EventPublisher,
     FacilityCategorySnapshotRecord,
+    FacilityIndexingContext,
     FacilityPage,
+    GeneratedEmbedding,
+    GraphRepository,
     LinkedFacilityRecord,
+    OutboxEventRecord,
+    OutboxRepository,
+    OutboxStatus,
     SourcePage,
     SourceRegistryRepository,
+    TripleExtractor,
 )
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
@@ -34,7 +45,9 @@ from app.modules.source_registry.domain.exceptions import (
 from app.modules.source_registry.domain.value_objects import (
     CategoryType,
     Coordinates,
+    KnowledgeTriple,
     PlaceName,
+    PropertyEmbeddingSpec,
     RecordStatus,
     ReferenceUrl,
     SourceName,
@@ -48,6 +61,7 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
         self.facilities: dict[UUID, Facility] = {}
         self.categories: dict[UUID, CategoryType] = {}
         self.category_codes: dict[str, tuple[UUID, CategoryType]] = {}
+        self.embeddings: dict[tuple[str, UUID, str, str], GeneratedEmbedding] = {}
         self.category_records: dict[UUID, Category] = {}
         self.links: dict[tuple[UUID, UUID], DestinationFacility] = {}
         self.source_references: dict[UUID, SourceReference] = {}
@@ -347,6 +361,78 @@ class FakeSourceRegistryRepository(SourceRegistryRepository):
             for category_id, category_code, category_name in facility_categories
         ]
 
+    async def list_pending_destinations(self, *, limit: int) -> builtins.list[Destination]:
+        pending = [d for d in self.destinations.values() if d.status is RecordStatus.PENDING]
+        return deepcopy(pending[:limit])
+
+    async def list_pending_facilities_for_approved_destinations(self, *, limit: int) -> builtins.list[Facility]:
+        approved_dest_ids = {d.id for d in self.destinations.values() if d.status is RecordStatus.APPROVED}
+        linked_fac_ids = {link.facility_id for link in self.links.values() if link.destination_id in approved_dest_ids}
+        pending = [f for f in self.facilities.values() if f.status is RecordStatus.PENDING and f.id in linked_fac_ids]
+        return deepcopy(pending[:limit])
+
+    async def has_approved_destination(self, facility_id: UUID) -> bool:
+        return any(
+            link.facility_id == facility_id
+            and (dest := self.destinations.get(link.destination_id)) is not None
+            and dest.status is RecordStatus.APPROVED
+            for link in self.links.values()
+        )
+
+    async def get_destination_indexing_context(self, destination_id: UUID) -> DestinationIndexingContext:
+        dest = await self.get_destination(destination_id)
+        cats = [self.category_records[cid] for cid in dest.category_ids if cid in self.category_records]
+        refs = await self.list_source_references(destination_id=dest.id, facility_id=None)
+        return DestinationIndexingContext(destination=dest, categories=cats, source_references=refs)
+
+    async def get_facility_indexing_context(self, facility_id: UUID) -> FacilityIndexingContext:
+        fac = await self.get_facility(facility_id)
+        cats = [self.category_records[cid] for cid in fac.category_ids if cid in self.category_records]
+        refs = await self.list_source_references(destination_id=None, facility_id=fac.id)
+        approved_links = [
+            deepcopy(link)
+            for link in self.links.values()
+            if link.facility_id == fac.id
+            and (dest := self.destinations.get(link.destination_id)) is not None
+            and dest.status is RecordStatus.APPROVED
+        ]
+        return FacilityIndexingContext(
+            facility=fac,
+            categories=cats,
+            source_references=refs,
+            approved_destination_links=approved_links,
+        )
+
+    async def get_destination_nested_json(self, destination_id: UUID) -> dict[str, Any]:
+        dest = await self.get_destination(destination_id)
+        linked = await self.list_destination_facilities(destination_id)
+        return {
+            "id": str(dest.id),
+            "name": dest.name.value,
+            "gn_identifier": dest.gn_identifier,
+            "status": dest.status.value,
+            "payload": dict(dest.payload),
+            "facilities": [
+                {
+                    "id": str(item.facility.id),
+                    "name": item.facility.name.value,
+                    "distance_meters": item.distance_meters,
+                    "payload": dict(item.facility.payload),
+                }
+                for item in linked
+            ],
+        }
+
+    async def upsert_embeddings(
+        self,
+        *,
+        entity_type: str,
+        entity_id: UUID,
+        embeddings: Sequence[GeneratedEmbedding],
+    ) -> None:
+        for emb in embeddings:
+            self.embeddings[(entity_type, entity_id, emb.property_name, emb.embedding_type.value)] = emb
+
 
 class FakeEventPublisher(EventPublisher):
     def __init__(self) -> None:
@@ -354,3 +440,115 @@ class FakeEventPublisher(EventPublisher):
 
     def publish_after_commit(self, events: Sequence[DomainEvent | RegistryEvent]) -> None:
         self.scheduled.extend(events)
+
+
+class FakeEmbeddingService(EmbeddingService):
+    async def embed_specs(self, specs: Sequence[PropertyEmbeddingSpec]) -> list[GeneratedEmbedding]:
+        return [
+            GeneratedEmbedding(
+                property_name=spec.property_name,
+                embedding_type=spec.embedding_type,
+                model_name="fake-embedding-model",
+                vector=[0.1, 0.2, 0.3],
+            )
+            for spec in specs
+        ]
+
+
+class FakeTripleExtractor(TripleExtractor):
+    async def extract_from_destination(self, context: DestinationIndexingContext) -> list[KnowledgeTriple]:
+        return [
+            KnowledgeTriple(
+                subject_label="Destination",
+                subject_id=str(context.destination.id),
+                predicate="IN_CATEGORY",
+                object_label="Category",
+                object_id_or_value=str(cat.id),
+            )
+            for cat in context.categories
+        ]
+
+    async def extract_from_facility(self, context: FacilityIndexingContext) -> list[KnowledgeTriple]:
+        return [
+            KnowledgeTriple(
+                subject_label="Destination",
+                subject_id=str(link.destination_id),
+                predicate="HAS_FACILITY",
+                object_label="Facility",
+                object_id_or_value=str(context.facility.id),
+                properties={"distance_meters": link.distance_meters},
+            )
+            for link in context.approved_destination_links
+        ]
+
+
+class FakeGraphRepository(GraphRepository):
+    def __init__(self) -> None:
+        self.constraints_ensured = False
+        self.triples: list[KnowledgeTriple] = []
+
+    async def ensure_constraints(self) -> None:
+        self.constraints_ensured = True
+
+    async def upsert_triples(self, triples: Sequence[KnowledgeTriple]) -> None:
+        self.triples.extend(triples)
+
+
+class FakeOutboxRepository(OutboxRepository):
+    def __init__(self) -> None:
+        self.events: list[OutboxEventRecord] = []
+
+    def stage_event(self, *, event_type: str, aggregate_id: UUID, payload: dict[str, Any]) -> None:
+        now = datetime.now()
+        self.events.append(
+            OutboxEventRecord(
+                id=uuid4(),
+                event_type=event_type,
+                aggregate_id=aggregate_id,
+                payload=dict(payload),
+                status=OutboxStatus.PENDING,
+                attempts=0,
+                max_attempts=5,
+                next_retry_at=now,
+                last_error=None,
+                created_at=now,
+            )
+        )
+
+    async def claim_due_events(self, *, limit: int, now: datetime) -> list[OutboxEventRecord]:
+        return [e for e in self.events if e.status is OutboxStatus.PENDING and e.next_retry_at <= now][:limit]
+
+    async def mark_processed(self, event_id: UUID, *, at: datetime) -> None:
+        _ = at
+        self.events = [
+            e
+            if e.id != event_id
+            else OutboxEventRecord(
+                id=e.id,
+                event_type=e.event_type,
+                aggregate_id=e.aggregate_id,
+                payload=e.payload,
+                status=OutboxStatus.PROCESSED,
+                attempts=e.attempts,
+                max_attempts=e.max_attempts,
+                next_retry_at=e.next_retry_at,
+                last_error=None,
+                created_at=e.created_at,
+            )
+            for e in self.events
+        ]
+
+    async def mark_retry_or_failed(
+        self,
+        event_id: UUID,
+        *,
+        error: str,
+        next_retry_at: datetime,
+        at: datetime,
+    ) -> OutboxStatus:
+        _ = (event_id, error, next_retry_at, at)
+        return OutboxStatus.PENDING
+
+    async def requeue_aggregate(self, *, event_type: str, aggregate_id: UUID, now: datetime) -> None:
+        _ = now
+        self.stage_event(event_type=event_type, aggregate_id=aggregate_id, payload={"reindexed": True})

@@ -10,6 +10,7 @@ Every task opens its own unit of work (`db.session_scope()`), never sharing a tr
 """
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -46,6 +47,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 async def shutdown(ctx: dict[str, Any]) -> None:
     container: Container = ctx["container"]
+    await container.source_registry.graph_repository().close()
     await container.db().close()
     logger.info("worker_stopped")
 
@@ -163,12 +165,49 @@ async def execute_parent(ctx: dict[str, Any], parent_id: str) -> None:
         raise
 
 
+async def process_outbox_events(ctx: dict[str, Any]) -> int:
+    """Consumes pending source_registry outbox events for pgvector and Neo4j indexing."""
+    container: Container = ctx["container"]
+    now = datetime.now(UTC)
+    async with container.db().session_scope():
+        outbox_repo = container.source_registry.outbox_repository()
+        events = await outbox_repo.claim_due_events(limit=config.OUTBOX_BATCH_SIZE, now=now)
+
+    if not events:
+        return 0
+
+    processed_count = 0
+    for event in events:
+        try:
+            async with container.db().session_scope():
+                use_cases = container.source_registry.use_cases()
+                if event.event_type == "DestinationApproved":
+                    await use_cases.index_approved_destination(event.aggregate_id)
+                elif event.event_type == "FacilityApproved":
+                    await use_cases.index_approved_facility(event.aggregate_id)
+                await container.source_registry.outbox_repository().mark_processed(event.id, at=datetime.now(UTC))
+                processed_count += 1
+        except Exception as exc:
+            logger.exception(
+                "outbox_event_processing_failed", outbox_event_id=str(event.id), event_type=event.event_type
+            )
+            async with container.db().session_scope():
+                await container.source_registry.outbox_repository().mark_retry_or_failed(
+                    event.id,
+                    error=str(exc),
+                    next_retry_at=datetime.now(UTC),
+                    at=datetime.now(UTC),
+                )
+    return processed_count
+
+
 class WorkerSettings:
     functions: list[Any] = [execute_parent]
     cron_jobs = [
         cron(dispatch_due_schedules, second={0}, unique=True, run_at_startup=True),
         cron(dispatch_due_occurrences, second={10}, unique=True),
         cron(dispatch_due_retries, second={30}, unique=True),
+        cron(process_outbox_events, second={15, 45}, unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown

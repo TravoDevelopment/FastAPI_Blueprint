@@ -18,9 +18,10 @@ import ipaddress
 import re
 import unicodedata
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from math import isfinite
+from typing import Any
 from urllib.parse import urlparse
 
 from app.modules.source_registry.domain.exceptions import (
@@ -195,3 +196,35 @@ class ReferenceUrl:
         if len(cleaned.encode()) > URL_MAX_BYTES:
             raise InvalidSourceUrl(f"URL exceeds {URL_MAX_BYTES} bytes: {cleaned!r}")
         object.__setattr__(self, "value", cleaned)
+
+
+class EmbeddingType(StrEnum):
+    """Classifies the vector space for each indexed entity property."""
+
+    DESTINATION_NAME = "destination_name"
+    DESTINATION_DESCRIPTION = "destination_description"
+    DESTINATION_CATEGORY = "destination_category"
+    FACILITY_NAME = "facility_name"
+    FACILITY_DESCRIPTION = "facility_description"
+    FACILITY_ATTRIBUTE = "facility_attribute"
+
+
+@dataclass(frozen=True, slots=True)
+class PropertyEmbeddingSpec:
+    """Descriptor for one typed property embedding to generate and store in pgvector."""
+
+    property_name: str
+    embedding_type: EmbeddingType
+    text_input: str
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeTriple:
+    """Directed graph triple extracted from approved records and source documents for Neo4j."""
+
+    subject_label: str
+    subject_id: str
+    predicate: str
+    object_label: str
+    object_id_or_value: str
+    properties: dict[str, Any] = field(default_factory=dict)

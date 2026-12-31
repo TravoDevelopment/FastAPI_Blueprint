@@ -36,6 +36,8 @@ from app.modules.source_registry.application.use_cases import (
 )
 from app.modules.source_registry.domain.value_objects import CategoryType, RecordStatus
 from app.modules.source_registry.schemas import (
+    AutoApprovalRequest,
+    AutoApprovalResponse,
     CategoryCreate,
     CategoryList,
     CategoryResponse,
@@ -51,6 +53,7 @@ from app.modules.source_registry.schemas import (
     FacilityResponse,
     LinkedFacilityResponse,
     LinkFacilityRequest,
+    ReindexAcceptedResponse,
     SourceCreate,
     SourceList,
     SourceReferenceCreate,
@@ -391,6 +394,64 @@ async def approve_facility(
     use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
 ) -> FacilityResponse:
     return FacilityResponse.from_entity(await use_cases.approve_facility(facility_id))
+
+
+@registry_router.post(
+    "/sources/registry:auto-approve",
+    response_model=AutoApprovalResponse,
+    operation_id="runAutoApprovalPipeline",
+    summary="Run Two-Phase Automated Approval Pipeline",
+    responses=COMMON_ERRORS,
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def run_auto_approval_pipeline(
+    body: AutoApprovalRequest | None = None,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> AutoApprovalResponse:
+    limit = body.limit if body is not None else 100
+    result = await use_cases.run_automated_approval_pipeline(limit=limit)
+    return AutoApprovalResponse(
+        destinations_approved=result.destinations_approved,
+        facilities_approved=result.facilities_approved,
+        skipped=result.skipped,
+    )
+
+
+@registry_router.post(
+    "/destinations/{destination_id}:reindex",
+    response_model=ReindexAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    operation_id="reindexDestination",
+    summary="Reindex Approved Destination",
+    responses={**COMMON_ERRORS, 404: _problem("Destination not found")},
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def reindex_destination(
+    destination_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> ReindexAcceptedResponse:
+    await use_cases.request_reindex_destination(destination_id)
+    return ReindexAcceptedResponse(record_id=destination_id)
+
+
+@registry_router.post(
+    "/facilities/{facility_id}:reindex",
+    response_model=ReindexAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    operation_id="reindexFacility",
+    summary="Reindex Approved Facility",
+    responses={**COMMON_ERRORS, 404: _problem("Facility not found")},
+    dependencies=WRITE_LIMIT,
+)
+@inject
+async def reindex_facility(
+    facility_id: UUID,
+    use_cases: SourceRegistryUseCases = Depends(Provide[USE_CASES]),
+) -> ReindexAcceptedResponse:
+    await use_cases.request_reindex_facility(facility_id)
+    return ReindexAcceptedResponse(record_id=facility_id)
 
 
 @registry_router.get(

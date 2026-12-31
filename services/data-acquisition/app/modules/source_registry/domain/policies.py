@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from app.modules.source_registry.domain.exceptions import (
+    DestinationNotApprovedForFacility,
     DuplicateRegistryRecord,
     InvalidCategoryAssignment,
     InvalidCategoryHierarchy,
@@ -28,6 +29,7 @@ from app.modules.source_registry.domain.exceptions import (
     InvalidGnIdentifier,
     InvalidRecordState,
     InvalidSourceOwner,
+    RecordNotReadyForAutoApproval,
     SourceAlreadyDisabled,
     SourceAlreadyEnabled,
     SourceMustBeDisabled,
@@ -36,14 +38,16 @@ from app.modules.source_registry.domain.exceptions import (
 )
 from app.modules.source_registry.domain.value_objects import (
     CategoryType,
+    EmbeddingType,
     PlaceName,
+    PropertyEmbeddingSpec,
     RecordStatus,
     SourceName,
     SourceUrlList,
 )
 
 if TYPE_CHECKING:  # type hints only: entities.py imports this file, so no runtime import back
-    from app.modules.source_registry.domain.entities import AcquisitionSource
+    from app.modules.source_registry.domain.entities import AcquisitionSource, Destination, Facility
 
 
 def ensure_source_name_is_free(name: SourceName | None, *, taken: bool) -> None:
@@ -170,3 +174,103 @@ def ensure_valid_category_parent(
         )
     if category_id in ancestor_ids:
         raise InvalidCategoryHierarchy("Assigning this parent would create a circular category hierarchy")
+
+
+def ensure_destination_ready_for_auto_approval(destination: "Destination", *, has_sources: bool) -> None:
+    """Verify a pending destination satisfies DOS automated approval eligibility."""
+    if destination.status is not RecordStatus.PENDING:
+        raise RecordNotReadyForAutoApproval("Destination must be pending for auto-approval")
+    if not destination.gn_identifier.strip():
+        raise RecordNotReadyForAutoApproval("Destination must have a GN identifier")
+    if not has_sources:
+        raise RecordNotReadyForAutoApproval("Destination must have at least one source reference")
+
+
+def ensure_facility_ready_for_auto_approval(facility: "Facility", *, has_approved_destination: bool) -> None:
+    """Verify a pending facility is linked to an approved destination before auto-approval."""
+    if facility.status is not RecordStatus.PENDING:
+        raise RecordNotReadyForAutoApproval("Facility must be pending for auto-approval")
+    if not has_approved_destination:
+        raise DestinationNotApprovedForFacility(
+            "Facility cannot be auto-approved before a linked destination is approved"
+        )
+
+
+def build_destination_embedding_specs(
+    destination: "Destination",
+    *,
+    category_names: Sequence[str] = (),
+) -> list[PropertyEmbeddingSpec]:
+    """Classify destination properties into typed embedding specs."""
+    specs = [
+        PropertyEmbeddingSpec(
+            property_name="name",
+            embedding_type=EmbeddingType.DESTINATION_NAME,
+            text_input=destination.name.value,
+        )
+    ]
+    desc_parts = [f"{k}: {v}" for k, v in destination.description.items() if str(v).strip()]
+    if desc_parts:
+        specs.append(
+            PropertyEmbeddingSpec(
+                property_name="description",
+                embedding_type=EmbeddingType.DESTINATION_DESCRIPTION,
+                text_input="\n".join(desc_parts),
+            )
+        )
+    cleaned_cats = [c.strip() for c in category_names if c.strip()]
+    if cleaned_cats:
+        specs.append(
+            PropertyEmbeddingSpec(
+                property_name="categories",
+                embedding_type=EmbeddingType.DESTINATION_CATEGORY,
+                text_input=", ".join(cleaned_cats),
+            )
+        )
+    return specs
+
+
+def build_facility_embedding_specs(
+    facility: "Facility",
+    *,
+    category_names: Sequence[str] = (),
+) -> list[PropertyEmbeddingSpec]:
+    """Classify facility properties and attributes into typed embedding specs."""
+    specs = [
+        PropertyEmbeddingSpec(
+            property_name="name",
+            embedding_type=EmbeddingType.FACILITY_NAME,
+            text_input=facility.name.value,
+        )
+    ]
+    summary = str(facility.details.get("summary", "")).strip()
+    if summary:
+        specs.append(
+            PropertyEmbeddingSpec(
+                property_name="description",
+                embedding_type=EmbeddingType.FACILITY_DESCRIPTION,
+                text_input=summary,
+            )
+        )
+    for key, value in facility.details.items():
+        if key == "summary":
+            continue
+        cleaned_val = str(value).strip()
+        if cleaned_val:
+            specs.append(
+                PropertyEmbeddingSpec(
+                    property_name=f"details.{key}",
+                    embedding_type=EmbeddingType.FACILITY_ATTRIBUTE,
+                    text_input=f"{key}: {cleaned_val}",
+                )
+            )
+    cleaned_cats = [c.strip() for c in category_names if c.strip()]
+    if cleaned_cats and not summary:
+        specs.append(
+            PropertyEmbeddingSpec(
+                property_name="categories",
+                embedding_type=EmbeddingType.FACILITY_ATTRIBUTE,
+                text_input=", ".join(cleaned_cats),
+            )
+        )
+    return specs

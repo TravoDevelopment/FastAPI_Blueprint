@@ -15,6 +15,7 @@ Plain Python: no FastAPI, Pydantic or SQLAlchemy. The table is a separate class 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from app.modules.source_registry.domain.events import (
@@ -160,6 +161,7 @@ class Destination:
     youtube_urls: tuple[str, ...] = ()
     image_urls: tuple[str, ...] = ()
     status: RecordStatus = RecordStatus.PENDING
+    payload: dict[str, Any] = field(default_factory=dict)
     created_at: datetime | None = None
     updated_at: datetime | None = None
     _events: list[RegistryEvent] = field(default_factory=list, repr=False, compare=False)
@@ -176,6 +178,7 @@ class Destination:
         youtube_urls: tuple[str, ...] = (),
         image_urls: tuple[str, ...] = (),
         at: datetime,
+        payload: dict[str, Any] | None = None,
         taken: bool = False,
     ) -> "Destination":
         ensure_gn_identifier_present(gn_identifier)
@@ -189,6 +192,7 @@ class Destination:
             description=dict(description),
             youtube_urls=tuple(dict.fromkeys(youtube_urls)),
             image_urls=tuple(dict.fromkeys(image_urls)),
+            payload=dict(payload or {}),
             created_at=at,
             updated_at=at,
         )
@@ -202,6 +206,7 @@ class Destination:
         youtube_urls: tuple[str, ...] | None = None,
         image_urls: tuple[str, ...] | None = None,
         at: datetime,
+        payload: dict[str, Any] | None = None,
     ) -> None:
         ensure_can_update(self.status)
         self.name, self.coordinates, self.description, self.updated_at = name, coordinates, dict(description), at
@@ -209,10 +214,14 @@ class Destination:
             self.youtube_urls = tuple(dict.fromkeys(youtube_urls))
         if image_urls is not None:
             self.image_urls = tuple(dict.fromkeys(image_urls))
+        if payload is not None:
+            self.payload = dict(payload)
 
-    def approve(self, *, at: datetime) -> None:
+    def approve(self, *, at: datetime, payload: dict[str, Any] | None = None) -> None:
         ensure_can_approve(self.status)
         self.status, self.updated_at = RecordStatus.APPROVED, at
+        if payload is not None:
+            self.payload = dict(payload)
         self._events.append(DestinationApproved(self.id, at))
 
     def reject(self, *, at: datetime) -> None:
@@ -236,6 +245,7 @@ class Facility:
     category_ids: tuple[UUID, ...]
     details: dict[str, str]
     status: RecordStatus = RecordStatus.PENDING
+    payload: dict[str, Any] = field(default_factory=dict)
     created_at: datetime | None = None
     updated_at: datetime | None = None
     _events: list[RegistryEvent] = field(default_factory=list, repr=False, compare=False)
@@ -249,6 +259,7 @@ class Facility:
         category_ids: tuple[UUID, ...],
         details: dict[str, str] | None,
         at: datetime,
+        payload: dict[str, Any] | None = None,
         taken: bool = False,
     ) -> "Facility":
         ensure_facility_is_unique(name, taken=taken)
@@ -258,13 +269,24 @@ class Facility:
             coordinates=coordinates,
             category_ids=tuple(dict.fromkeys(category_ids)),
             details=dict(details or {}),
+            payload=dict(payload or {}),
             created_at=at,
             updated_at=at,
         )
 
-    def update(self, *, name: PlaceName, coordinates: Coordinates, details: dict[str, str], at: datetime) -> None:
+    def update(
+        self,
+        *,
+        name: PlaceName,
+        coordinates: Coordinates,
+        details: dict[str, str],
+        at: datetime,
+        payload: dict[str, Any] | None = None,
+    ) -> None:
         ensure_can_update(self.status)
         self.name, self.coordinates, self.details, self.updated_at = name, coordinates, dict(details), at
+        if payload is not None:
+            self.payload = dict(payload)
 
     def merge_categories(self, category_ids: Sequence[UUID], *, at: datetime) -> bool:
         """Adds categories that are not assigned yet; returns whether the facility changed."""
@@ -275,9 +297,11 @@ class Facility:
         self.updated_at = at
         return True
 
-    def approve(self, *, at: datetime) -> None:
+    def approve(self, *, at: datetime, payload: dict[str, Any] | None = None) -> None:
         ensure_can_approve(self.status)
         self.status, self.updated_at = RecordStatus.APPROVED, at
+        if payload is not None:
+            self.payload = dict(payload)
         self._events.append(FacilityApproved(self.id, at))
 
     def reject(self, *, at: datetime) -> None:

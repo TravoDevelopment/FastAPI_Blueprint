@@ -171,6 +171,107 @@
         "title": "AreaDiscoveryResponse",
         "type": "object"
       },
+      "AutoApprovalRequest": {
+        "properties": {
+          "limit": {
+            "default": 100,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "AutoApprovalRequest",
+        "type": "object"
+      },
+      "AutoApprovalResponse": {
+        "properties": {
+          "destinationsApproved": {
+            "title": "Destinationsapproved",
+            "type": "integer"
+          },
+          "facilitiesApproved": {
+            "title": "Facilitiesapproved",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "destinationsApproved",
+          "facilitiesApproved",
+          "skipped"
+        ],
+        "title": "AutoApprovalResponse",
+        "type": "object"
+      },
+      "BulkScrapingSchedulesResponse": {
+        "description": "Schedules created across GN division groups.",
+        "properties": {
+          "createdCount": {
+            "title": "Createdcount",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScrapingScheduleResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "createdCount"
+        ],
+        "title": "BulkScrapingSchedulesResponse",
+        "type": "object"
+      },
+      "CategoryCreate": {
+        "properties": {
+          "code": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "isActive": {
+            "default": true,
+            "title": "Isactive",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "parentCategoryId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parentcategoryid"
+          },
+          "type": {
+            "$ref": "#/components/schemas/CategoryType"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "type"
+        ],
+        "title": "CategoryCreate",
+        "type": "object"
+      },
       "CategoryList": {
         "properties": {
           "categories": {
@@ -189,6 +290,13 @@
       },
       "CategoryResponse": {
         "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryResponse"
+            },
+            "title": "Children",
+            "type": "array"
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -205,6 +313,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "parentCategoryId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parentcategoryid"
           },
           "type": {
             "$ref": "#/components/schemas/CategoryType"
@@ -261,6 +381,54 @@
         "title": "CoordinatesResponse",
         "type": "object"
       },
+      "CreateBulkScrapingSchedulesRequest": {
+        "description": "Request body for creating staggered schedules across GN division groups.",
+        "properties": {
+          "enableImmediately": {
+            "default": false,
+            "title": "Enableimmediately",
+            "type": "boolean"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/ScheduleFrequency",
+            "default": "weekly"
+          },
+          "groupIndices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Groupindices",
+            "type": "array"
+          },
+          "intervalDays": {
+            "default": 7,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Intervaldays",
+            "type": "integer"
+          },
+          "namePrefix": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Nameprefix",
+            "type": "string"
+          },
+          "nextRunAt": {
+            "format": "date-time",
+            "title": "Nextrunat",
+            "type": "string"
+          },
+          "scheduleType": {
+            "$ref": "#/components/schemas/ScheduleType",
+            "default": "place"
+          }
+        },
+        "required": [
+          "nextRunAt"
+        ],
+        "title": "CreateBulkScrapingSchedulesRequest",
+        "type": "object"
+      },
       "CreateScrapingScheduleRequest": {
         "description": "Request body for creating a disabled recurring schedule.",
         "properties": {
@@ -273,6 +441,7 @@
               "minLength": 1,
               "type": "string"
             },
+            "minItems": 1,
             "title": "Gnidentifiers",
             "type": "array"
           },
@@ -293,11 +462,16 @@
             "format": "date-time",
             "title": "Nextrunat",
             "type": "string"
+          },
+          "scheduleType": {
+            "$ref": "#/components/schemas/ScheduleType",
+            "default": "facility"
           }
         },
         "required": [
           "name",
-          "nextRunAt"
+          "nextRunAt",
+          "gnIdentifiers"
         ],
         "title": "CreateScrapingScheduleRequest",
         "type": "object"
@@ -337,8 +511,18 @@
             "$ref": "#/components/schemas/CoordinatesResponse"
           },
           "description": {
+            "additionalProperties": {
+              "type": "string"
+            },
             "title": "Description",
-            "type": "string"
+            "type": "object"
+          },
+          "imageUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Imageurls",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -356,6 +540,13 @@
             "default": "unverified",
             "title": "Verificationstatus",
             "type": "string"
+          },
+          "youtubeUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Youtubeurls",
+            "type": "array"
           }
         },
         "required": [
@@ -379,15 +570,24 @@
             "type": "array"
           },
           "description": {
-            "default": "",
+            "additionalProperties": {
+              "type": "string"
+            },
             "title": "Description",
-            "type": "string"
+            "type": "object"
           },
           "gnIdentifier": {
             "maxLength": 100,
             "minLength": 1,
             "title": "Gnidentifier",
             "type": "string"
+          },
+          "imageUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Imageurls",
+            "type": "array"
           },
           "latitude": {
             "title": "Latitude",
@@ -402,6 +602,13 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "youtubeUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Youtubeurls",
+            "type": "array"
           }
         },
         "required": [
@@ -558,8 +765,11 @@
             "title": "Createdat"
           },
           "description": {
+            "additionalProperties": {
+              "type": "string"
+            },
             "title": "Description",
-            "type": "string"
+            "type": "object"
           },
           "gnIdentifier": {
             "title": "Gnidentifier",
@@ -569,6 +779,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "imageUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Imageurls",
+            "type": "array"
           },
           "latitude": {
             "title": "Latitude",
@@ -581,6 +798,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
           },
           "status": {
             "$ref": "#/components/schemas/RecordStatus"
@@ -596,6 +818,13 @@
               }
             ],
             "title": "Updatedat"
+          },
+          "youtubeUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Youtubeurls",
+            "type": "array"
           }
         },
         "required": [
@@ -878,6 +1107,11 @@
             "title": "Name",
             "type": "string"
           },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
           "status": {
             "$ref": "#/components/schemas/RecordStatus"
           },
@@ -970,6 +1204,74 @@
           "district"
         ],
         "title": "GNSuggestionResponse",
+        "type": "object"
+      },
+      "GnDivisionGroupListResponse": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GnDivisionGroupResponse"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "totalDivisions": {
+            "title": "Totaldivisions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "groups",
+          "totalDivisions"
+        ],
+        "title": "GnDivisionGroupListResponse",
+        "type": "object"
+      },
+      "GnDivisionGroupResponse": {
+        "properties": {
+          "districts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Districts",
+            "type": "array"
+          },
+          "divisionCount": {
+            "title": "Divisioncount",
+            "type": "integer"
+          },
+          "gnIdentifiers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gnidentifiers",
+            "type": "array"
+          },
+          "groupIndex": {
+            "title": "Groupindex",
+            "type": "integer"
+          },
+          "groupName": {
+            "title": "Groupname",
+            "type": "string"
+          },
+          "sampleNames": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Samplenames",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groupIndex",
+          "groupName",
+          "divisionCount",
+          "gnIdentifiers",
+          "sampleNames",
+          "districts"
+        ],
+        "title": "GnDivisionGroupResponse",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1249,6 +1551,9 @@
             ],
             "title": "Scheduleid"
           },
+          "scheduleType": {
+            "$ref": "#/components/schemas/ScheduleType"
+          },
           "startedAt": {
             "anyOf": [
               {
@@ -1279,6 +1584,7 @@
         "required": [
           "id",
           "triggerType",
+          "scheduleType",
           "status",
           "scheduleId",
           "occurrenceId",
@@ -1331,6 +1637,25 @@
         ],
         "title": "RecordStatus",
         "type": "string"
+      },
+      "ReindexAcceptedResponse": {
+        "properties": {
+          "recordId": {
+            "format": "uuid",
+            "title": "Recordid",
+            "type": "string"
+          },
+          "status": {
+            "default": "queued",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordId"
+        ],
+        "title": "ReindexAcceptedResponse",
+        "type": "object"
       },
       "RetryPolicyResponse": {
         "description": "Retry settings exposed with a scraping job.",
@@ -1429,6 +1754,14 @@
           "failed"
         ],
         "title": "ScheduleOccurrenceStatus",
+        "type": "string"
+      },
+      "ScheduleType": {
+        "enum": [
+          "facility",
+          "place"
+        ],
+        "title": "ScheduleType",
         "type": "string"
       },
       "ScrapingJobAttemptsResponse": {
@@ -1661,6 +1994,9 @@
             "title": "Nextrunat",
             "type": "string"
           },
+          "scheduleType": {
+            "$ref": "#/components/schemas/ScheduleType"
+          },
           "updatedAt": {
             "anyOf": [
               {
@@ -1678,6 +2014,7 @@
           "id",
           "name",
           "frequency",
+          "scheduleType",
           "intervalDays",
           "nextRunAt",
           "gnIdentifiers",
@@ -1994,6 +2331,7 @@
               "minLength": 1,
               "type": "string"
             },
+            "minItems": 1,
             "title": "Gnidentifiers",
             "type": "array"
           },
@@ -2021,12 +2359,17 @@
             ],
             "title": "Scheduleid"
           },
+          "scheduleType": {
+            "$ref": "#/components/schemas/ScheduleType",
+            "default": "facility"
+          },
           "triggerType": {
             "$ref": "#/components/schemas/TriggerType"
           }
         },
         "required": [
-          "triggerType"
+          "triggerType",
+          "gnIdentifiers"
         ],
         "title": "StartParentExecutionRequest",
         "type": "object"
@@ -2283,6 +2626,33 @@
           }
         ],
         "summary": "Discover Facilities",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
+    "/v1/discovery/gn-division-groups": {
+      "get": {
+        "description": "List grouped Sri Lanka GN divisions stored in the database for bulk scheduling.",
+        "operationId": "listGnDivisionGroups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GnDivisionGroupListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List GN Division Groups",
         "tags": [
           "discovery"
         ]
@@ -3638,6 +4008,52 @@
         ]
       }
     },
+    "/v1/scraping-schedules:bulk": {
+      "post": {
+        "operationId": "createBulkScrapingSchedules",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBulkScrapingSchedulesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkScrapingSchedulesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create staggered scraping schedules for GN division groups",
+        "tags": [
+          "scraping-jobs"
+        ]
+      }
+    },
     "/v1/source-registry/categories": {
       "get": {
         "operationId": "listCategories",
@@ -3665,6 +4081,33 @@
             "schema": {
               "default": true,
               "title": "Activeonly",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "parentCategoryId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parentcategoryid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rootsOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Rootsonly",
               "type": "boolean"
             }
           }
@@ -3889,6 +4332,822 @@
           }
         ],
         "summary": "List Categories",
+        "tags": [
+          "source-registry"
+        ]
+      },
+      "post": {
+        "operationId": "createCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller lacks the operation grant"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message",
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid request or source details"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Category",
+        "tags": [
+          "source-registry"
+        ]
+      }
+    },
+    "/v1/source-registry/categories/{category_id}": {
+      "get": {
+        "operationId": "getCategory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Category Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller lacks the operation grant"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Category not found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message",
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid request or source details"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Category",
+        "tags": [
+          "source-registry"
+        ]
+      }
+    },
+    "/v1/source-registry/categories/{category_id}/children": {
+      "get": {
+        "operationId": "listCategoryChildren",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Category Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "activeOnly",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Activeonly",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller lacks the operation grant"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Category not found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message",
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid request or source details"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Category Children",
         "tags": [
           "source-registry"
         ]
@@ -4917,6 +6176,291 @@
         ]
       }
     },
+    "/v1/source-registry/destinations/{destination_id}:reindex": {
+      "post": {
+        "operationId": "reindexDestination",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Destination Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexAcceptedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller lacks the operation grant"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Destination not found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message",
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid request or source details"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reindex Approved Destination",
+        "tags": [
+          "source-registry"
+        ]
+      }
+    },
     "/v1/source-registry/facilities": {
       "get": {
         "operationId": "listFacilities",
@@ -5583,6 +7127,291 @@
         ]
       }
     },
+    "/v1/source-registry/facilities/{facility_id}:reindex": {
+      "post": {
+        "operationId": "reindexFacility",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Facility Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexAcceptedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller lacks the operation grant"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Facility not found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message",
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid request or source details"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reindex Approved Facility",
+        "tags": [
+          "source-registry"
+        ]
+      }
+    },
     "/v1/source-registry/facility-category-snapshot": {
       "get": {
         "description": "Read-only snapshot: every destination paired with every facility-type category.",
@@ -6115,6 +7944,251 @@
           }
         ],
         "summary": "Add Source Reference",
+        "tags": [
+          "source-registry"
+        ]
+      }
+    },
+    "/v1/source-registry/sources/registry:auto-approve": {
+      "post": {
+        "operationId": "runAutoApprovalPipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AutoApprovalRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoApprovalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller lacks the operation grant"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message",
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid request or source details"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "detail",
+                    "instance",
+                    "code",
+                    "status",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Two-Phase Automated Approval Pipeline",
         "tags": [
           "source-registry"
         ]

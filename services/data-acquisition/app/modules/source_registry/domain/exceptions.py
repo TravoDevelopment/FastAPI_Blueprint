@@ -13,7 +13,7 @@ The API turns them into problem responses automatically, e.g.
 The domain imports only `platform_kit.errors` (no FastAPI, no `app.core`).
 """
 
-from platform_kit.errors import ConflictError, NotFoundError, UnprocessableError
+from platform_kit.errors import ConflictError, NotFoundError, ServiceUnavailableError, UnprocessableError
 
 
 class InvalidSourceName(UnprocessableError):
@@ -173,3 +173,27 @@ class InvalidCategoryCode(UnprocessableError):
     """The category code is blank or exceeds 100 characters."""
 
     code = "invalid_category_code"
+
+
+class DestinationNotApprovedForFacility(ConflictError):
+    """A facility cannot be auto-approved before at least one linked destination is approved."""
+
+    code = "destination_not_approved"
+
+
+class RecordNotReadyForAutoApproval(UnprocessableError):
+    """The pending destination or facility does not meet automated approval eligibility criteria."""
+
+    code = "record_not_ready_for_auto_approval"
+
+
+class EmbeddingGenerationError(ServiceUnavailableError):
+    """Generating vector embeddings for an approved record failed."""
+
+    code = "embedding_generation_failed"
+
+
+class GraphIndexingError(ServiceUnavailableError):
+    """Persisting triples into the Neo4j graph database failed."""
+
+    code = "graph_indexing_failed"

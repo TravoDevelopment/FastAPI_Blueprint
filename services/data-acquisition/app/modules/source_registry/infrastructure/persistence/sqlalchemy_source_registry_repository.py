@@ -9,18 +9,22 @@ SourceInUse is raised when a scraping job FK RESTRICT prevents deletion (Integri
 
 import builtins
 from collections.abc import Sequence
-from uuid import UUID
+from typing import Any
+from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, insert, literal, select
+from sqlalchemy import delete, func, insert, literal, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.source_registry.application.ports import (
     CategoryRecord,
+    DestinationIndexingContext,
     DestinationPage,
     FacilityCategorySnapshotRecord,
+    FacilityIndexingContext,
     FacilityPage,
+    GeneratedEmbedding,
     LinkedFacilityRecord,
     SourcePage,
     SourceRegistryRepository,
@@ -59,6 +63,7 @@ from app.modules.source_registry.infrastructure.persistence.models import (
     DestinationFacilityModel,
     DestinationModel,
     FacilityModel,
+    RegistryEmbeddingModel,
     SourceReferenceModel,
     destination_categories,
     facility_categories,
@@ -180,6 +185,7 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             youtube_urls=list(destination.youtube_urls),
             image_urls=list(destination.image_urls),
             status=destination.status.value,
+            payload=dict(destination.payload),
             version=1,
         )
         try:
@@ -215,6 +221,7 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         row.youtube_urls = list(destination.youtube_urls)
         row.image_urls = list(destination.image_urls)
         row.status = destination.status.value
+        row.payload = dict(destination.payload)
         row.version += 1
         try:
             async with self.session.begin_nested():
@@ -233,6 +240,7 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             longitude=facility.coordinates.longitude,
             details=facility.details,
             status=facility.status.value,
+            payload=dict(facility.payload),
             version=1,
         )
         try:
@@ -265,6 +273,7 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
         row.longitude = facility.coordinates.longitude
         row.details = dict(facility.details)
         row.status = facility.status.value
+        row.payload = dict(facility.payload)
         row.version += 1
         try:
             async with self.session.begin_nested():
@@ -420,6 +429,7 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             youtube_urls=tuple(row.youtube_urls or ()),
             image_urls=tuple(row.image_urls or ()),
             status=RecordStatus(row.status),
+            payload=dict(row.payload or {}),
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -435,6 +445,7 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
             category_ids=tuple(category_rows),
             details=dict(row.details),
             status=RecordStatus(row.status),
+            payload=dict(row.payload or {}),
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -679,3 +690,158 @@ class SqlAlchemySourceRegistryRepository(SourceRegistryRepository):
                 category_code,
             ) in rows
         ]
+
+    async def list_pending_destinations(self, *, limit: int) -> builtins.list[Destination]:
+        rows = await self.session.scalars(
+            select(DestinationModel)
+            .where(DestinationModel.status == RecordStatus.PENDING.value)
+            .order_by(DestinationModel.created_at, DestinationModel.id)
+            .limit(limit)
+        )
+        return [await self._to_destination(row) for row in rows]
+
+    async def list_pending_facilities_for_approved_destinations(self, *, limit: int) -> builtins.list[Facility]:
+        rows = await self.session.scalars(
+            select(FacilityModel)
+            .join(DestinationFacilityModel, DestinationFacilityModel.facility_id == FacilityModel.id)
+            .join(DestinationModel, DestinationModel.id == DestinationFacilityModel.destination_id)
+            .where(
+                FacilityModel.status == RecordStatus.PENDING.value,
+                DestinationModel.status == RecordStatus.APPROVED.value,
+            )
+            .distinct()
+            .order_by(FacilityModel.created_at, FacilityModel.id)
+            .limit(limit)
+        )
+        return [await self._to_facility(row) for row in rows]
+
+    async def has_approved_destination(self, facility_id: UUID) -> bool:
+        hit = await self.session.scalar(
+            select(DestinationFacilityModel.destination_id)
+            .join(DestinationModel, DestinationModel.id == DestinationFacilityModel.destination_id)
+            .where(
+                DestinationFacilityModel.facility_id == facility_id,
+                DestinationModel.status == RecordStatus.APPROVED.value,
+            )
+            .limit(1)
+        )
+        return hit is not None
+
+    async def get_destination_indexing_context(self, destination_id: UUID) -> DestinationIndexingContext:
+        destination = await self.get_destination(destination_id)
+        categories: list[Category] = []
+        if destination.category_ids:
+            cat_rows = await self.session.scalars(
+                select(CategoryModel).where(CategoryModel.id.in_(destination.category_ids))
+            )
+            categories = [self._to_category(row) for row in cat_rows]
+        source_references = await self.list_source_references(destination_id=destination.id, facility_id=None)
+        return DestinationIndexingContext(
+            destination=destination,
+            categories=categories,
+            source_references=source_references,
+        )
+
+    async def get_facility_indexing_context(self, facility_id: UUID) -> FacilityIndexingContext:
+        facility = await self.get_facility(facility_id)
+        categories: list[Category] = []
+        if facility.category_ids:
+            cat_rows = await self.session.scalars(
+                select(CategoryModel).where(CategoryModel.id.in_(facility.category_ids))
+            )
+            categories = [self._to_category(row) for row in cat_rows]
+        source_references = await self.list_source_references(destination_id=None, facility_id=facility.id)
+        link_rows = await self.session.scalars(
+            select(DestinationFacilityModel)
+            .join(DestinationModel, DestinationModel.id == DestinationFacilityModel.destination_id)
+            .where(
+                DestinationFacilityModel.facility_id == facility.id,
+                DestinationModel.status == RecordStatus.APPROVED.value,
+            )
+        )
+        approved_links = [
+            DestinationFacility(
+                destination_id=row.destination_id,
+                facility_id=row.facility_id,
+                distance_meters=row.distance_meters,
+                distance_type=row.distance_type,
+            )
+            for row in link_rows
+        ]
+        return FacilityIndexingContext(
+            facility=facility,
+            categories=categories,
+            source_references=source_references,
+            approved_destination_links=approved_links,
+        )
+
+    async def get_destination_nested_json(self, destination_id: UUID) -> dict[str, Any]:
+        sql = text(
+            """
+            SELECT jsonb_build_object(
+                'id', d.id::text,
+                'name', d.name,
+                'gn_identifier', d.gn_identifier,
+                'status', d.status,
+                'latitude', d.latitude,
+                'longitude', d.longitude,
+                'description', d.description,
+                'payload', d.payload,
+                'facilities', COALESCE(
+                    jsonb_agg(
+                        DISTINCT jsonb_build_object(
+                            'id', f.id::text,
+                            'name', f.name,
+                            'status', f.status,
+                            'distance_meters', df.distance_meters,
+                            'distance_type', df.distance_type,
+                            'details', f.details,
+                            'payload', f.payload
+                        )
+                    ) FILTER (WHERE f.id IS NOT NULL),
+                    '[]'::jsonb
+                )
+            ) AS nested
+            FROM destinations d
+            LEFT JOIN destination_facilities df ON df.destination_id = d.id
+            LEFT JOIN facilities f ON f.id = df.facility_id
+            WHERE d.id = :destination_id
+            GROUP BY d.id
+            """
+        )
+        result = await self.session.scalar(sql, {"destination_id": destination_id})
+        if result is None:
+            raise RegistryRecordNotFound()
+        return dict(result)
+
+    async def upsert_embeddings(
+        self,
+        *,
+        entity_type: str,
+        entity_id: UUID,
+        embeddings: Sequence[GeneratedEmbedding],
+    ) -> None:
+        if not embeddings:
+            return
+        values = [
+            {
+                "id": uuid4(),
+                "entity_type": entity_type,
+                "entity_id": entity_id,
+                "property_name": emb.property_name,
+                "embedding_type": emb.embedding_type.value,
+                "model_name": emb.model_name,
+                "embedding": emb.vector,
+            }
+            for emb in embeddings
+        ]
+        stmt = pg_insert(RegistryEmbeddingModel).values(values)
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_registry_embeddings_key",
+            set_={
+                "model_name": stmt.excluded.model_name,
+                "embedding": stmt.excluded.embedding,
+                "updated_at": func.now(),
+            },
+        )
+        await self.session.execute(stmt)

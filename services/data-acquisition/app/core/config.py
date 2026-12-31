@@ -42,5 +42,23 @@ class Settings(ServiceSettings):
     GN_BOUNDARY_URL: str | None = None
     GN_BOUNDARY_TIMEOUT_SECONDS: float = 15.0
 
+    # --- Embeddings (pgvector) ---
+    EMBEDDING_API_KEY: SecretStr | None = None
+    EMBEDDING_BASE_URL: str = "https://api.openai.com/v1"
+    EMBEDDING_MODEL: str = "text-embedding-3-small"
+    EMBEDDING_DIMENSIONS: int = 1536
+    EMBEDDING_TIMEOUT_SECONDS: float = 30.0
+
+    # --- Neo4j graph database ---
+    NEO4J_URI: str | None = None
+    NEO4J_USERNAME: str = "neo4j"
+    NEO4J_PASSWORD: SecretStr | None = None
+    NEO4J_DATABASE: str = "neo4j"
+
+    # --- Automated approval & transactional outbox ---
+    AUTO_APPROVAL_BATCH_SIZE: int = 100
+    OUTBOX_BATCH_SIZE: int = 50
+    OUTBOX_MAX_ATTEMPTS: int = 5
+
 
 config = Settings()

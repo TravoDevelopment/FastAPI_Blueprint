@@ -11,6 +11,7 @@ hostname boundary, disable-before-delete) stay in the domain, so they hold for e
 """
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from platform_kit.http.pagination import CamelModel, PageInfo
@@ -140,6 +141,7 @@ class DestinationResponse(CamelModel):
     youtube_urls: list[str] = Field(default_factory=list)
     image_urls: list[str] = Field(default_factory=list)
     status: RecordStatus
+    payload: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime | None
     updated_at: datetime | None
 
@@ -156,6 +158,7 @@ class DestinationResponse(CamelModel):
             youtube_urls=list(destination.youtube_urls),
             image_urls=list(destination.image_urls),
             status=destination.status,
+            payload=dict(destination.payload),
             created_at=destination.created_at,
             updated_at=destination.updated_at,
         )
@@ -177,6 +180,7 @@ class FacilityResponse(CamelModel):
     category_ids: list[UUID]
     details: dict[str, str]
     status: RecordStatus
+    payload: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime | None
     updated_at: datetime | None
 
@@ -190,9 +194,25 @@ class FacilityResponse(CamelModel):
             category_ids=list(facility.category_ids),
             details=dict(facility.details),
             status=facility.status,
+            payload=dict(facility.payload),
             created_at=facility.created_at,
             updated_at=facility.updated_at,
         )
+
+
+class AutoApprovalRequest(CamelModel):
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class AutoApprovalResponse(CamelModel):
+    destinations_approved: int
+    facilities_approved: int
+    skipped: int
+
+
+class ReindexAcceptedResponse(CamelModel):
+    record_id: UUID
+    status: str = "queued"
 
 
 class LinkFacilityRequest(CamelModel):

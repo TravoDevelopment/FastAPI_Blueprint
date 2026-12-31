@@ -18,17 +18,22 @@ import builtins
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from app.modules.source_registry.application.ports import (
     CategoryRecord,
     DestinationPage,
+    EmbeddingService,
     EventPublisher,
     FacilityCategorySnapshotRecord,
     FacilityPage,
+    GraphRepository,
     LinkedFacilityRecord,
+    OutboxRepository,
     SourcePage,
     SourceRegistryRepository,
+    TripleExtractor,
 )
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
@@ -39,11 +44,19 @@ from app.modules.source_registry.domain.entities import (
     SourceReference,
 )
 from app.modules.source_registry.domain.exceptions import (
+    DestinationNotApprovedForFacility,
     DuplicateRegistryRecord,
     InvalidCategoryAssignment,
     InvalidFacilityLink,
+    RecordNotReadyForAutoApproval,
 )
-from app.modules.source_registry.domain.policies import ensure_category_assignments
+from app.modules.source_registry.domain.policies import (
+    build_destination_embedding_specs,
+    build_facility_embedding_specs,
+    ensure_category_assignments,
+    ensure_destination_ready_for_auto_approval,
+    ensure_facility_ready_for_auto_approval,
+)
 from app.modules.source_registry.domain.value_objects import (
     CategoryType,
     Coordinates,
@@ -103,6 +116,7 @@ class RegisterDestinationCommand:
     description: dict[str, str] = field(default_factory=dict)
     youtube_urls: tuple[str, ...] = ()
     image_urls: tuple[str, ...] = ()
+    payload: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +128,16 @@ class RegisterFacilityCommand:
     longitude: float
     category_ids: tuple[UUID, ...]
     details: dict[str, str] | None = None
+    payload: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AutoApprovalResult:
+    """Counts returned by the two-phase automated approval pipeline."""
+
+    destinations_approved: int
+    facilities_approved: int
+    skipped: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,10 +180,19 @@ class SourceRegistryUseCases:
         repository: SourceRegistryRepository,
         events: EventPublisher,
         clock: Clock = utc_now,
+        *,
+        embedding_service: EmbeddingService | None = None,
+        triple_extractor: TripleExtractor | None = None,
+        graph_repository: GraphRepository | None = None,
+        outbox_repository: OutboxRepository | None = None,
     ) -> None:
         self.repository = repository
         self.events = events
         self.clock = clock  # injected so tests can fix the time
+        self.embedding_service = embedding_service
+        self.triple_extractor = triple_extractor
+        self.graph_repository = graph_repository
+        self.outbox_repository = outbox_repository
 
     async def register(self, command: RegisterSourceCommand) -> AcquisitionSource:
         name = SourceName(command.name)  # 1. value objects
@@ -257,6 +290,7 @@ class SourceRegistryUseCases:
             description=command.description,
             youtube_urls=command.youtube_urls,
             image_urls=command.image_urls,
+            payload=command.payload,
             at=self.clock(),
             taken=existing is not None,
         )
@@ -275,6 +309,7 @@ class SourceRegistryUseCases:
             coordinates=coordinates,
             category_ids=command.category_ids,
             details=command.details,
+            payload=command.payload,
             at=self.clock(),
             taken=existing is not None,
         )
@@ -398,6 +433,122 @@ class SourceRegistryUseCases:
         await self.repository.update_facility(facility)
         self.events.publish_after_commit(facility.pull_events())
         return facility
+
+    async def auto_approve_destinations(self, *, limit: int = 100) -> tuple[int, int]:
+        """Phase 1: validate pending destinations and approve eligible ones."""
+        pending = await self.repository.list_pending_destinations(limit=limit)
+        approved = 0
+        skipped = 0
+        for destination in pending:
+            refs = await self.repository.list_source_references(destination_id=destination.id, facility_id=None)
+            try:
+                ensure_destination_ready_for_auto_approval(destination, has_sources=bool(refs))
+            except RecordNotReadyForAutoApproval:
+                skipped += 1
+                continue
+            snapshot = {
+                **destination.payload,
+                "id": str(destination.id),
+                "name": destination.name.value,
+                "gn_identifier": destination.gn_identifier,
+                "status": "approved",
+            }
+            destination.approve(at=self.clock(), payload=snapshot)
+            await self.repository.update_destination(destination)
+            self.events.publish_after_commit(destination.pull_events())
+            approved += 1
+        return approved, skipped
+
+    async def auto_approve_facilities(self, *, limit: int = 100) -> tuple[int, int]:
+        """Phase 2: approve pending facilities only when linked to an approved destination."""
+        pending = await self.repository.list_pending_facilities_for_approved_destinations(limit=limit)
+        approved = 0
+        skipped = 0
+        for facility in pending:
+            has_approved_dest = await self.repository.has_approved_destination(facility.id)
+            try:
+                ensure_facility_ready_for_auto_approval(facility, has_approved_destination=has_approved_dest)
+            except (RecordNotReadyForAutoApproval, DestinationNotApprovedForFacility):
+                skipped += 1
+                continue
+            snapshot = {
+                **facility.payload,
+                "id": str(facility.id),
+                "name": facility.name.value,
+                "details": dict(facility.details),
+                "status": "approved",
+            }
+            facility.approve(at=self.clock(), payload=snapshot)
+            await self.repository.update_facility(facility)
+            self.events.publish_after_commit(facility.pull_events())
+            approved += 1
+        return approved, skipped
+
+    async def run_automated_approval_pipeline(self, *, limit: int = 100) -> AutoApprovalResult:
+        """Runs Phase 1 (destinations) followed by Phase 2 (facilities)."""
+        dest_approved, dest_skipped = await self.auto_approve_destinations(limit=limit)
+        fac_approved, fac_skipped = await self.auto_approve_facilities(limit=limit)
+        return AutoApprovalResult(
+            destinations_approved=dest_approved,
+            facilities_approved=fac_approved,
+            skipped=dest_skipped + fac_skipped,
+        )
+
+    async def index_approved_destination(self, destination_id: UUID) -> None:
+        """Generates typed pgvector embeddings and Neo4j triples for an approved destination."""
+        context = await self.repository.get_destination_indexing_context(destination_id)
+        if self.embedding_service is not None:
+            specs = build_destination_embedding_specs(
+                context.destination,
+                category_names=[c.name for c in context.categories],
+            )
+            embeddings = await self.embedding_service.embed_specs(specs)
+            await self.repository.upsert_embeddings(
+                entity_type="destination",
+                entity_id=context.destination.id,
+                embeddings=embeddings,
+            )
+        if self.triple_extractor is not None and self.graph_repository is not None:
+            triples = await self.triple_extractor.extract_from_destination(context)
+            await self.graph_repository.upsert_triples(triples)
+
+    async def index_approved_facility(self, facility_id: UUID) -> None:
+        """Generates typed pgvector embeddings and Neo4j triples for an approved facility."""
+        context = await self.repository.get_facility_indexing_context(facility_id)
+        if self.embedding_service is not None:
+            specs = build_facility_embedding_specs(
+                context.facility,
+                category_names=[c.name for c in context.categories],
+            )
+            embeddings = await self.embedding_service.embed_specs(specs)
+            await self.repository.upsert_embeddings(
+                entity_type="facility",
+                entity_id=context.facility.id,
+                embeddings=embeddings,
+            )
+        if self.triple_extractor is not None and self.graph_repository is not None:
+            triples = await self.triple_extractor.extract_from_facility(context)
+            await self.graph_repository.upsert_triples(triples)
+
+    async def request_reindex_destination(self, destination_id: UUID) -> None:
+        """Validates the destination exists and enqueues a re-index event in the outbox."""
+        destination = await self.repository.get_destination(destination_id)
+        if self.outbox_repository is not None:
+            await self.outbox_repository.requeue_aggregate(
+                event_type="DestinationApproved",
+                aggregate_id=destination.id,
+                now=self.clock(),
+            )
+
+    async def request_reindex_facility(self, facility_id: UUID) -> None:
+        """Validates the facility exists and enqueues a re-index event in the outbox."""
+        facility = await self.repository.get_facility(facility_id)
+        if self.outbox_repository is not None:
+            await self.outbox_repository.requeue_aggregate(
+                event_type="FacilityApproved",
+                aggregate_id=facility.id,
+                now=self.clock(),
+            )
 
     async def list_destinations(
         self,

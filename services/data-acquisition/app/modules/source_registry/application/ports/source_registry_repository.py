@@ -12,8 +12,14 @@ import builtins
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
+from app.modules.source_registry.application.ports.embedding_service import GeneratedEmbedding
+from app.modules.source_registry.application.ports.triple_extractor import (
+    DestinationIndexingContext,
+    FacilityIndexingContext,
+)
 from app.modules.source_registry.domain.entities import (
     AcquisitionSource,
     Category,
@@ -251,3 +257,37 @@ class SourceRegistryRepository(ABC):
         Pairs each destination with each category whose type is 'facility'; destination-type
         categories are ignored. Ordered by destination name then category name.
         """
+
+    @abstractmethod
+    async def list_pending_destinations(self, *, limit: int) -> builtins.list[Destination]:
+        """Loads a batch of PENDING destinations for automated approval."""
+
+    @abstractmethod
+    async def list_pending_facilities_for_approved_destinations(self, *, limit: int) -> builtins.list[Facility]:
+        """Loads a batch of PENDING facilities linked to at least one APPROVED destination."""
+
+    @abstractmethod
+    async def has_approved_destination(self, facility_id: UUID) -> bool:
+        """True if `facility_id` is linked to at least one APPROVED destination."""
+
+    @abstractmethod
+    async def get_destination_indexing_context(self, destination_id: UUID) -> DestinationIndexingContext:
+        """Loads an approved destination with its categories and source references."""
+
+    @abstractmethod
+    async def get_facility_indexing_context(self, facility_id: UUID) -> FacilityIndexingContext:
+        """Loads an approved facility with categories, source references, and approved destination links."""
+
+    @abstractmethod
+    async def get_destination_nested_json(self, destination_id: UUID) -> dict[str, Any]:
+        """Single-query nested JSON read (SQL JOIN + jsonb_agg/jsonb_build_object) for a destination."""
+
+    @abstractmethod
+    async def upsert_embeddings(
+        self,
+        *,
+        entity_type: str,
+        entity_id: UUID,
+        embeddings: Sequence[GeneratedEmbedding],
+    ) -> None:
+        """Idempotently stores typed property embeddings in pgvector."""

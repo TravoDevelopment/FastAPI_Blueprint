@@ -9,8 +9,10 @@ After changing this class: `uv run alembic revision --autogenerate -m "..."`, re
 """
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
+from pgvector.sqlalchemy import Vector
 from platform_kit.persistence import AuditColumnsMixin
 from sqlalchemy import (
     Boolean,
@@ -67,6 +69,12 @@ class DestinationModel(AuditColumnsMixin, Base):
     youtube_urls: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     image_urls: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
 
 
 class FacilityModel(AuditColumnsMixin, Base):
@@ -79,6 +87,12 @@ class FacilityModel(AuditColumnsMixin, Base):
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
     details: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
 
 
 class CategoryModel(AuditColumnsMixin, Base):
@@ -196,3 +210,23 @@ class SourceReferenceModel(AuditColumnsMixin, Base):
     )
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     verification_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+
+
+class RegistryEmbeddingModel(AuditColumnsMixin, Base):
+    __tablename__ = "registry_embeddings"
+    __table_args__ = (
+        UniqueConstraint(
+            "entity_type",
+            "entity_id",
+            "property_name",
+            "embedding_type",
+            name="uq_registry_embeddings_key",
+        ),
+    )
+
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    entity_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    property_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    embedding_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    model_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(config.EMBEDDING_DIMENSIONS), nullable=False)
